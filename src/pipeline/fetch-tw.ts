@@ -1,7 +1,7 @@
 /**
  * 台股日行情抓取：每個交易日只打 2 次官方端點（證交所全上市 + 櫃買全上櫃），
  * 存成 market-data/tw/daily/YYYYMMDD.json。已有的日期不重抓，所以平日只多抓 1 天；
- * 第一次執行會自動回補 BACKFILL_DAYS 個交易日（約 20–30 分鐘，只會發生一次）。
+ * 第一次執行會自動回補 BACKFILL_DAYS 個交易日（視來源速度約 30–90 分鐘，只會發生一次）。
  */
 import { existsSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'

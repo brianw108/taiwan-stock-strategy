@@ -38,7 +38,7 @@ tests/          引擎測試，含「不偷看未來」的性質測試
 
 1. 把這個分支合併到 `main`。
 2. GitHub repo → **Settings → Pages → Build and deployment → Source** 選 **GitHub Actions**。
-3. **Actions → 每日更新行情並部署 → Run workflow**。第一次會回補 450 個交易日（約 20–30 分鐘），之後每天只抓當天。
+3. **Actions → 每日更新行情並部署 → Run workflow**。第一次會回補 450 個交易日（視來源速度約 30–90 分鐘），之後每天只抓當天，幾分鐘內完成。
 4. 完成後網址是 `https://<帳號>.github.io/taiwan-stock-strategy/`。
 
 之後每個交易日台北時間 18:10（台股）與隔日 06:40（美股）會自動更新。

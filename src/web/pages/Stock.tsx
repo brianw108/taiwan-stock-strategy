@@ -151,6 +151,13 @@ export function Stock({ market, code }: { market: Market | 'index'; code: string
 
       <section className="card">
         <details>
+          <summary><h2>歷史驗證</h2><span className="muted">這些訊號過去在這檔股票上準不準？（訊號後 10 根的漲跌）</span></summary>
+          <Backtest bars={base} a={a} />
+        </details>
+      </section>
+
+      <section className="card">
+        <details>
           <summary><h2>參數微調</h2><span className="muted">書和影片沒有給數字的地方，可以自己調，結果即時重算</span></summary>
           <div className="params">
             <Slider label="分歧／N大：5 日線回靠 20 日線的距離上限" v={params.nearPct} min={0.005} max={0.05} step={0.005} pctFmt on={(v) => setParams({ ...params, nearPct: v })} />
@@ -163,6 +170,48 @@ export function Stock({ market, code }: { market: Market | 'index'; code: string
         </details>
       </section>
     </div>
+  )
+}
+
+/** 每個訊號在這檔股票的歷史表現：訊號當天收盤 → 10 根後收盤 */
+function Backtest({ bars, a }: { bars: Bar[]; a: Analysis }) {
+  const H = 10
+  const rows = useMemo(() => {
+    const m = new Map<string, number[]>()
+    for (const s of a.signals) {
+      if (s.i + H >= bars.length) continue
+      let arr = m.get(s.id)
+      if (!arr) m.set(s.id, (arr = []))
+      arr.push((bars[s.i + H].c / bars[s.i].c - 1) * 100)
+    }
+    return [...m].filter(([, r]) => r.length >= 3).map(([id, r]) => {
+      const d = DEF[id]
+      return { d, n: r.length, avg: r.reduce((x, y) => x + y, 0) / r.length, hit: (r.filter((x) => (d.side === 'bull' ? x > 0 : x < 0)).length / r.length) * 100 }
+    }).sort((x, y) => y.hit - x.hit)
+  }, [bars, a])
+  const all = useMemo(() => {
+    const r: number[] = []
+    for (let i = 100; i + H < bars.length; i++) r.push((bars[i + H].c / bars[i].c - 1) * 100)
+    return r.length ? { avg: r.reduce((x, y) => x + y, 0) / r.length, up: (r.filter((x) => x > 0).length / r.length) * 100 } : null
+  }, [bars])
+  if (!rows.length) return <p className="muted">歷史資料太短，樣本不足。</p>
+  return (
+    <>
+      {all && <p className="muted hint">對照組：這段期間任意一天買進，10 根後平均 {all.avg.toFixed(2)}%，上漲機率 {all.up.toFixed(0)}%。訊號的「方向正確率」要明顯高於對照組才算有參考價值；次數少於 10 次的數字只能當參考。</p>}
+      <table className="tbl">
+        <thead><tr><th>訊號</th><th className="num">次數</th><th className="num">10 根後平均</th><th className="num">方向正確率</th></tr></thead>
+        <tbody>
+          {rows.map(({ d, n, avg, hit }) => (
+            <tr key={d.id}>
+              <td><span className={`badge ${d.side} src-${d.source}`}>{d.name}</span></td>
+              <td className="num">{n}</td>
+              <td className={`num ${avg > 0 ? 'up' : 'down'}`}>{avg > 0 ? '+' : ''}{avg.toFixed(2)}%</td>
+              <td className="num">{hit.toFixed(0)}%</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
   )
 }
 
