@@ -1,0 +1,96 @@
+import { describe, expect, it } from 'vitest'
+import { analyze, CATALOG, type Bar } from '../src/engine'
+
+const day = (i: number) => new Date(Date.UTC(2025, 0, 1 + i)).toISOString().slice(0, 10)
+const bar = (i: number, o: number, c: number, h = Math.max(o, c) * 1.002, l = Math.min(o, c) * 0.998, v = 1000): Bar => ({ t: day(i), o, h, l, c, v })
+const ids = (bars: Bar[], i = bars.length - 1) => analyze(bars).signals.filter((s) => s.i === i).map((s) => s.id)
+
+/** 可重現的亂數走勢 */
+function randomWalk(n: number, seed = 7): Bar[] {
+  let s = seed, p = 100
+  const rnd = () => ((s = (s * 1664525 + 1013904223) % 4294967296) / 4294967296)
+  return Array.from({ length: n }, (_, i) => {
+    const o = p * (1 + (rnd() - 0.5) * 0.02)
+    const c = o * (1 + (rnd() - 0.48) * 0.05)
+    p = c
+    return bar(i, o, c, Math.max(o, c) * (1 + rnd() * 0.012), Math.min(o, c) * (1 - rnd() * 0.012), 800 + rnd() * 2500)
+  })
+}
+
+describe('相場式', () => {
+  it('下半身：紅 K 由下穿過走平的 5 日線且實體過半在線上', () => {
+    const bars = Array.from({ length: 12 }, (_, i) => bar(i, 100, 100))
+    bars.push(bar(12, 99.5, 99.4), bar(13, 99.2, 102))
+    expect(ids(bars)).toContain('kahanshin')
+  })
+  it('逆下半身：黑 K 由上跌破走平的 5 日線', () => {
+    const bars = Array.from({ length: 12 }, (_, i) => bar(i, 100, 100))
+    bars.push(bar(12, 100.5, 100.6), bar(13, 100.8, 98))
+    expect(ids(bars)).toContain('kahanshin_rev')
+  })
+  it('PPP：穩定上漲後均線呈 5>20>60>100 排列，且在 100 日線之上', () => {
+    const bars = Array.from({ length: 160 }, (_, i) => bar(i, 100 + i * 0.5, 100.4 + i * 0.5))
+    const a = analyze(bars)
+    expect(a.state.ppp).toBe('ppp')
+    expect(a.state.above100).toBe(true)
+    expect(a.signals.filter((s) => s.id === 'ppp_start')).toHaveLength(1)
+    expect(a.score.bull).toBeGreaterThan(a.score.bear)
+  })
+  it('鳥嘴：下跌、打底後上漲，5 日線上穿 20 日線且兩線上揚', () => {
+    const bars: Bar[] = []
+    for (let i = 0; i < 30; i++) bars.push(bar(i, 115 - i * 0.5, 114.6 - i * 0.5))
+    for (let i = 30; i < 55; i++) bars.push(bar(i, 100, 99.9))
+    for (let i = 55; i < 75; i++) bars.push(bar(i, 100 + (i - 55) * 1.2, 101 + (i - 55) * 1.2))
+    expect(analyze(bars).signals.some((s) => s.id === 'kuchibashi')).toBe(true)
+  })
+})
+
+describe('老王', () => {
+  it('向上跳空缺口，之後被回補', () => {
+    const bars = Array.from({ length: 25 }, (_, i) => bar(i, 100, 100))
+    bars.push(bar(25, 103, 104, 104.5, 102.5))
+    expect(ids(bars)).toContain('gap_up')
+    expect(analyze(bars).levels.some((l) => l.kind === 'gap')).toBe(true)
+    bars.push(bar(26, 103, 100, 103.2, 99.8))
+    expect(ids(bars)).toContain('gap_fill_up')
+    expect(analyze(bars).levels.some((l) => l.kind === 'gap')).toBe(false)
+  })
+  it('四線糾結後長紅一次突破', () => {
+    const bars = Array.from({ length: 70 }, (_, i) => bar(i, 100, 100 + (i % 2 ? 0.2 : -0.2)))
+    bars.push(bar(70, 100, 104, 104.2, 99.8, 5000))
+    expect(ids(bars)).toContain('tangle_up')
+  })
+  it('跌破 5 日線：連續站上之後首次收破', () => {
+    const bars = Array.from({ length: 20 }, (_, i) => bar(i, 100 + i, 101 + i))
+    bars.push(bar(20, 120, 114))
+    expect(ids(bars)).toContain('break_ma5')
+  })
+  it('扣抵值：收盤高於 20 天前收盤，月線傾向上揚', () => {
+    const bars = Array.from({ length: 30 }, (_, i) => bar(i, 100 + i, 101 + i))
+    const d = analyze(bars).state.deduct[20]!
+    expect(d.value).toBe(bars[bars.length - 20].c)
+    expect(d.rising).toBe(true)
+  })
+})
+
+describe('引擎性質', () => {
+  it('不偷看未來：截到第 k 天的分析結果，等於完整分析中第 k 天以前的訊號', () => {
+    const bars = randomWalk(420)
+    const full = analyze(bars).signals
+    for (const k of [150, 233, 301, 377, 419]) {
+      const part = analyze(bars.slice(0, k + 1)).signals
+      expect(part).toEqual(full.filter((s) => s.i <= k))
+    }
+  })
+  it('所有發出的訊號都在目錄中，且亂數走勢能觸發多種訊號', () => {
+    const known = new Set(CATALOG.map((c) => c.id))
+    const seen = new Set<string>()
+    for (const seed of [1, 2, 3, 4, 5, 6]) for (const s of analyze(randomWalk(450, seed)).signals) { expect(known.has(s.id)).toBe(true); seen.add(s.id) }
+    expect(seen.size).toBeGreaterThan(25)
+  })
+  it('資料很少時不會出錯', () => {
+    expect(() => analyze([])).not.toThrow()
+    expect(() => analyze([bar(0, 10, 11)])).not.toThrow()
+    expect(analyze(randomWalk(10)).state.ma[20]).toBeNull()
+  })
+})

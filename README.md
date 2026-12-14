@@ -1,191 +1,69 @@
-# 台股策略選股系統
+# 線圖訊號室｜相場式 × 老王
 
-自動掃描台股（上市 + 上櫃），找出符合「**均線交叉 + K線反轉 + 量能確認**」條件的標的，並提供互動式技術分析圖表。
+把兩套技術分析方法拆成可檢查的規則，每天收盤後自動掃描台股上市櫃與美股，並在 K 線圖上標出每個訊號「為什麼成立」。
 
----
+- **相場師朗**《日本股神的線圖獲利法》：100 日線定方向、PPP、下半身、分歧、N大、鳥嘴、M 頭 W 底、9 的法則、股價關卡
+- **老王（王倚隆）**《老王愛說笑》：5/10/月/季線與扣抵、四線糾結突破、分批出場階梯、大量 K、缺口、破前低、RSI 背離與鈍化
 
-## 策略邏輯
+規則的完整定義與出處等級見 [docs/methodology.md](docs/methodology.md)，或網站內的「方法」頁。
 
-### 做多訊號 (LONG)
-| 條件 | 說明 |
-|------|------|
-| 均線交叉區 | `\|MA5 - MA100\| / MA100 < 2%` |
-| 紅 K | 收盤 > 開盤 |
-| 突破昨高 | 收盤 > 昨日最高價 |
-| 站上均線 | 收盤 > MA5 且 > MA100 |
-| 量能確認 | 當日成交量 > 20 日均量 |
+## 功能
 
-### 做空訊號 (SHORT)
-| 條件 | 說明 |
-|------|------|
-| 均線交叉區 | `\|MA5 - MA100\| / MA100 < 2%` |
-| 黑 K | 收盤 < 開盤 |
-| 跌破昨低 | 收盤 < 昨日最低價 |
-| 跌破均線 | 收盤 < MA5 且 < MA100 |
-| 量能確認 | 當日成交量 > 20 日均量 |
+| 頁面 | 內容 |
+|---|---|
+| 選股 | 市場溫度（站上 100 日線比例、PPP 檔數）、「正中直球」候選、依訊號／流派／多空篩選、自選股、搜尋 |
+| 個股 | K 線 + 均線 + 訊號標記 + 支撐壓力；相場式與老王各自的判讀結論；多空分數與每一分的理由；防守出場價位；訊號時間軸；**盤中試算**（輸入現價即時重算）；參數微調 |
+| 練習 | 逐日回放、盲測出題、相場式「空-多」部位記法、損益與練習紀錄（存在瀏覽器） |
+| 方法 | 40 個訊號的判斷條件、出處等級與資料限制 |
 
-結果依「**交叉接近程度**」（`cross_proximity = \|MA5-MA100\|/MA100`）升冪排序，越小的越接近交叉點。
-
----
-
-## 技術架構
+## 架構（免伺服器）
 
 ```
-taiwan-stock-strategy/
-├── backend/              ← FastAPI + Python
-│   ├── main.py           ← API 路由
-│   ├── scanner.py        ← asyncio + ThreadPoolExecutor 並行掃描
-│   ├── indicators.py     ← MA / 訊號 / 成交量 計算
-│   ├── database.py       ← SQLite 讀寫
-│   ├── scheduler.py      ← APScheduler 每日 15:30 自動掃描
-│   ├── requirements.txt
-│   └── Dockerfile
-├── frontend/             ← Next.js 14 + TypeScript + Tailwind
-│   ├── app/
-│   │   ├── page.tsx      ← 選股列表頁
-│   │   └── chart/[symbol]/page.tsx  ← 圖表頁
-│   ├── components/
-│   │   ├── ChartView.tsx        ← Lightweight Charts
-│   │   ├── SignalBadge.tsx
-│   │   └── ScanProgressBar.tsx
-│   ├── lib/api.ts
-│   └── Dockerfile
-├── docker-compose.yml    ← 本地一鍵啟動
-├── railway.toml          ← Railway 部署設定
-└── render.yaml           ← Render 部署設定
+GitHub Actions（每日排程）
+  ├─ 抓資料   src/pipeline/fetch-tw.ts   證交所 + 櫃買，每個交易日只打 2 次官方端點
+  │           src/pipeline/fetch-us.ts   Yahoo Finance：美股清單 + 大盤指數
+  ├─ 存原始行情到 market-data 分支（每天多一個檔，不污染程式碼歷史）
+  ├─ 計算     src/pipeline/build.ts      用分析引擎算全市場摘要 → public/data/*.json
+  └─ 部署     Vite 靜態網站 → GitHub Pages
+
+src/engine/     分析引擎（純 TypeScript、無 I/O）。排程與瀏覽器共用同一份，
+                所以首頁的掃描結果與個股頁的即時重算永遠一致。
+src/web/        React 前端（lightweight-charts 繪圖）
+tests/          引擎測試，含「不偷看未來」的性質測試
 ```
 
----
+沒有後端、沒有資料庫：不會休眠、開啟即載入、零月費。自選股與練習紀錄存在瀏覽器 localStorage。
 
-## 效能優化
+## 上線步驟（一次性）
 
-| 優化項目 | 說明 |
-|---------|------|
-| **asyncio + ThreadPoolExecutor** | MAX_WORKERS 個批次同時下載，I/O 等待不阻塞 |
-| **Semaphore 速率限制** | 控制最大並行數，避免 Yahoo Finance 封鎖 |
-| **批次間延遲** | 每批結束後 sleep 1.2s + 啟動錯開 0.4s/批 |
-| **資料範圍縮減** | 160 天（≈112 交易日）取代 1 年，下載量減少 ~55% |
-| **日期範圍 API** | 用 `start=` 日期取代 `period=`，更精確省流量 |
+1. 把這個分支合併到 `main`。
+2. GitHub repo → **Settings → Pages → Build and deployment → Source** 選 **GitHub Actions**。
+3. **Actions → 每日更新行情並部署 → Run workflow**。第一次會回補 450 個交易日（約 20–30 分鐘），之後每天只抓當天。
+4. 完成後網址是 `https://<帳號>.github.io/taiwan-stock-strategy/`。
 
----
+之後每個交易日台北時間 18:10（台股）與隔日 06:40（美股）會自動更新。
+舊版在 Render 上的前後端服務與 Neon 資料庫已不再使用，可以自行到各平台刪除。
 
-## 快速啟動（本地）
-
-### 方式一：Docker（推薦）
+## 本機開發
 
 ```bash
-# 複製專案
-git clone <your-repo> taiwan-stock-strategy
-cd taiwan-stock-strategy
-
-# 一鍵建置並啟動（首次約 3-5 分鐘）
-docker compose up --build
-
-# 前端：http://localhost:3000
-# 後端：http://localhost:8000
-# API 文件：http://localhost:8000/docs
-```
-
-### 方式二：本地直接執行
-
-#### 後端
-
-```bash
-cd backend
-
-# 建立虛擬環境
-python3 -m venv .venv
-source .venv/bin/activate   # Windows: .venv\Scripts\activate
-
-# 安裝依賴
-pip install -r requirements.txt
-
-# 啟動 (開發模式)
-uvicorn main:app --reload --port 8000
-```
-
-#### 前端
-
-```bash
-cd frontend
-
-# 安裝依賴
 npm install
-
-# 啟動 (開發模式)
-npm run dev
-# → http://localhost:3000
+npm run data:fetch     # 抓行情到 market-data/（BACKFILL_DAYS=120 可以先抓少一點）
+npm run data:build     # 產生 public/data/
+npm run dev            # http://localhost:5173
+npm test
 ```
 
----
+## 調整
 
-## 環境變數
+- 美股追蹤清單：`src/pipeline/us-symbols.ts`
+- 訊號定義與權重：`src/engine/catalog.ts`（說明文字）、`src/engine/analyze.ts`（判斷邏輯）
+- 預設參數：`src/engine/types.ts` 的 `DEFAULT_PARAMS`
 
-### 後端 (`backend/.env`)
+## 已知限制
 
-| 變數 | 預設值 | 說明 |
-|------|--------|------|
-| `DATABASE_URL` | `./data/stocks.db` | SQLite 路徑 |
-| `CORS_ORIGINS` | `http://localhost:3000` | 允許的前端來源 |
-| `SCAN_LIMIT` | `0` | 0=全掃；正整數=只用熱門清單前 N 支（測試用） |
-| `MAX_WORKERS` | `3` | 並行批次數（建議 2-4） |
-| `BATCH_SIZE` | `40` | 每批股票數 |
-| `HISTORY_DAYS` | `160` | 歷史資料天數（≥140 確保 MA100） |
+- 老王 2026 年影片的逐字稿無法由程式取得（YouTube 擋自動化存取），目前的規則來自媒體報導與觀眾筆記。
+- 台股價格未做除權息還原。
+- 尚未納入：盤中即時報價、籌碼面（外資／投信）、KD、MACD。
 
-### 前端 (`frontend/.env.local`)
-
-| 變數 | 說明 |
-|------|------|
-| `NEXT_PUBLIC_API_URL` | 後端 API 位址 |
-
----
-
-## API 文件
-
-啟動後端後前往 **http://localhost:8000/docs** 查看完整 Swagger 文件。
-
-| Method | Path | 說明 |
-|--------|------|------|
-| GET | `/scan` | 最新掃描結果（依交叉接近度排序） |
-| GET | `/scan?signal=LONG` | 只看做多 |
-| POST | `/scan/trigger` | 觸發背景掃描 |
-| GET | `/scan/status` | 掃描進度查詢 |
-| GET | `/chart/{symbol}` | K線 + MA 資料 |
-| GET | `/health` | 健康檢查 |
-
----
-
-## 部署到 Render（免費）
-
-1. 將專案 push 到 GitHub
-2. 登入 [render.com](https://render.com) → New → Blueprint
-3. 選擇你的 repo
-4. Render 自動讀取 `render.yaml`，建立前後端兩個服務
-5. **務必更新** `render.yaml` 中的 URL：
-   - `CORS_ORIGINS` → 你的前端 URL
-   - `NEXT_PUBLIC_API_URL` → 你的後端 URL
-
----
-
-## 部署到 Railway
-
-1. 登入 [railway.app](https://railway.app) → New Project → Deploy from GitHub
-2. 分別建立 **backend** 和 **frontend** 兩個服務
-3. backend：Root Directory = `backend`，`railway.toml` 會自動套用
-4. frontend：Root Directory = `frontend`，加入 `NEXT_PUBLIC_API_URL` 環境變數
-
----
-
-## 排程說明
-
-系統每個**交易日（週一至週五）台灣時間 15:30** 自動執行掃描（APScheduler）。
-也可在前端點擊「**立即掃描**」手動觸發。
-
----
-
-## 注意事項
-
-- 資料來源為 **Yahoo Finance**，有時會觸發速率限制，請勿將 `MAX_WORKERS` 設定過高
-- 全部台股約 2500 支，完整掃描約需 **8-15 分鐘**（依網路速度）
-- 快速測試請設定 `SCAN_LIMIT=30` 使用熱門股清單
-- 本工具僅供學習研究，不構成投資建議
+本工具僅供學習研究，不構成投資建議。

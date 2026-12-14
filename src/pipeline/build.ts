@@ -1,0 +1,124 @@
+/**
+ * 把原始行情轉成前端要讀的靜態檔：
+ *   public/data/{tw,us}/scan.json      全市場摘要（首頁用，一次載入）
+ *   public/data/{tw,us}/{code}.json    個股日 K（點進個股才載入，分析在瀏覽器即時重算）
+ *   public/data/index/{KEY}.json       大盤指數
+ *   public/data/meta.json
+ */
+import { existsSync, readdirSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
+import { analyze, DEF, toBars, type RawBar } from '../engine'
+import { DATA_DIR, OUT_DIR, readJson, round, writeJson } from './util'
+import type { DailyRow } from './fetch-tw'
+import { INDEXES, US_SYMBOLS } from './us-symbols'
+
+const KEEP = Number(process.env.HISTORY_BARS ?? 450)
+const RECENT = 3
+
+export interface ScanRow {
+  code: string; name: string; mkt: string
+  c: number; chg: number; pct: number
+  /** 20 日均量（台股：張；美股：股） */
+  vol: number; vr: number | null
+  a100: boolean | null; ppp: 'ppp' | 'reverse' | null; q: string | null
+  bull: number; bear: number; strike: 'bull' | 'bear' | null
+  /** 近 3 根內的訊號：[id, 幾天前] */
+  sig: [string, number][]
+  /** 近 40 日收盤（迷你走勢圖） */
+  sp: number[]
+}
+
+function summarize(code: string, name: string, mkt: string, raw: RawBar[], lot: number): ScanRow | null {
+  if (raw.length < 30) return null
+  const bars = toBars(raw)
+  const a = analyze(bars)
+  const L = bars.length - 1
+  const vols = bars.slice(-20).map((b) => b.v)
+  return {
+    code, name, mkt,
+    c: a.state.close, chg: round(a.state.chg), pct: round(a.state.chgPct),
+    vol: Math.round(vols.reduce((x, y) => x + y, 0) / vols.length / lot),
+    vr: a.state.volRatio == null ? null : round(a.state.volRatio),
+    a100: a.state.above100, ppp: a.state.ppp, q: a.state.quarter,
+    bull: a.score.bull, bear: a.score.bear, strike: a.score.strike,
+    sig: a.signals.filter((s) => L - s.i < RECENT && DEF[s.id]).map((s) => [s.id, L - s.i] as [string, number]),
+    sp: bars.slice(-40).map((b) => b.c),
+  }
+}
+
+function buildTw() {
+  const dir = join(DATA_DIR, 'tw', 'daily')
+  if (!existsSync(dir)) return null
+  const files = readdirSync(dir).filter((f) => f.endsWith('.json')).sort().slice(-KEEP)
+  if (!files.length) return null
+  const series = new Map<string, RawBar[]>()
+  const info = new Map<string, { name: string; mkt: string }>()
+  for (const f of files) {
+    const day = readJson<{ date: string; rows: DailyRow[] }>(join(dir, f), { date: '', rows: [] })
+    for (const [code, name, mkt, o, h, l, c, v] of day.rows) {
+      let s = series.get(code)
+      if (!s) series.set(code, (s = []))
+      s.push([day.date, o, h, l, c, v])
+      info.set(code, { name, mkt })
+    }
+  }
+  const lastDate = files[files.length - 1].slice(0, 8)
+  const rows: ScanRow[] = []
+  const out = join(OUT_DIR, 'tw')
+  rmSync(out, { recursive: true, force: true })
+  for (const [code, raw] of series) {
+    // 最近 5 個交易日都沒成交的（下市、長期停牌）不收
+    if (raw[raw.length - 1][0] < files[Math.max(0, files.length - 5)].slice(0, 8)) continue
+    const { name, mkt } = info.get(code)!
+    const row = summarize(code, name, mkt === 'T' ? '上市' : '上櫃', raw, 1000)
+    if (!row) continue
+    rows.push(row)
+    writeJson(join(out, `${code}.json`), { code, name, mkt: row.mkt, bars: raw })
+  }
+  rows.sort((a, b) => a.code.localeCompare(b.code))
+  writeJson(join(out, 'scan.json'), { market: 'tw', date: lastDate, rows })
+  return { date: lastDate, count: rows.length, days: files.length }
+}
+
+function buildUs() {
+  const out = join(OUT_DIR, 'us')
+  rmSync(out, { recursive: true, force: true })
+  const rows: ScanRow[] = []
+  let date = ''
+  for (const [sym, name] of US_SYMBOLS) {
+    const d = readJson<{ bars: RawBar[] } | null>(join(DATA_DIR, 'us', `${sym}.json`), null)
+    if (!d) continue
+    const raw = d.bars.slice(-KEEP)
+    const row = summarize(sym, name, 'US', raw, 1)
+    if (!row) continue
+    rows.push(row)
+    if (raw[raw.length - 1][0] > date) date = raw[raw.length - 1][0]
+    writeJson(join(out, `${sym}.json`), { code: sym, name, mkt: 'US', bars: raw })
+  }
+  if (!rows.length) return null
+  writeJson(join(out, 'scan.json'), { market: 'us', date, rows })
+  return { date, count: rows.length }
+}
+
+function buildIndex() {
+  const res: Record<string, unknown> = {}
+  for (const [key, , name, market] of INDEXES) {
+    const d = readJson<{ bars: RawBar[] } | null>(join(DATA_DIR, 'index', `${key}.json`), null)
+    if (!d) continue
+    const raw = d.bars.slice(-KEEP)
+    const a = analyze(toBars(raw))
+    writeJson(join(OUT_DIR, 'index', `${key}.json`), { code: key, name, mkt: 'INDEX', bars: raw })
+    res[key] = {
+      name, market, date: raw[raw.length - 1][0], c: a.state.close, pct: round(a.state.chgPct),
+      a100: a.state.above100, ppp: a.state.ppp, q: a.state.quarter, ma60: a.state.ma[60] && round(a.state.ma[60]!),
+    }
+  }
+  return res
+}
+
+const tw = buildTw()
+const us = buildUs()
+const index = buildIndex()
+writeJson(join(OUT_DIR, 'meta.json'), { generatedAt: new Date().toISOString(), tw, us, index })
+console.log('build 完成', JSON.stringify({ tw, us, index: Object.keys(index) }))
+if (!tw && !us) { console.error('沒有任何行情資料，請先執行 npm run data:fetch'); process.exit(1) }

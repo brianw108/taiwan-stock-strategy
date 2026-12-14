@@ -1,0 +1,88 @@
+name: 每日更新行情並部署
+
+on:
+  schedule:
+    # 台股收盤後（台北 18:10）與美股收盤後（台北 06:40）各跑一次
+    - cron: '10 10 * * 1-5'
+    - cron: '40 22 * * 1-5'
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      backfill_days:
+        description: '台股歷史資料要保留幾個交易日'
+        default: '450'
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: daily
+  cancel-in-progress: false
+
+env:
+  DATA_BRANCH: market-data
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - run: npm test
+
+      # 原始行情放在獨立的 market-data 分支，不污染程式碼歷史；第一次執行會自動建立
+      - name: 取出行情資料分支
+        run: |
+          if git ls-remote --exit-code --heads origin "$DATA_BRANCH" >/dev/null 2>&1; then
+            git clone --depth 1 --branch "$DATA_BRANCH" "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" market-data
+          else
+            mkdir market-data && cd market-data && git init -q -b "$DATA_BRANCH"
+            git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+          fi
+
+      - name: 抓取台股（證交所＋櫃買）
+        run: npm run data:fetch:tw
+        env:
+          BACKFILL_DAYS: ${{ inputs.backfill_days || '450' }}
+
+      - name: 抓取美股與指數（Yahoo）
+        run: npm run data:fetch:us
+        continue-on-error: true
+
+      - name: 存回行情資料分支
+        working-directory: market-data
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet || git commit -q -m "data: $(TZ=Asia/Taipei date +%F)"
+          git push -q origin "HEAD:$DATA_BRANCH"
+
+      - run: npm run data:build
+
+      - run: npm run build
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

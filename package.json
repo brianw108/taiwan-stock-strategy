@@ -1,0 +1,31 @@
+{
+  "name": "stock-signal-lab",
+  "version": "3.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "data:fetch": "tsx src/pipeline/fetch-tw.ts && tsx src/pipeline/fetch-us.ts",
+    "data:fetch:tw": "tsx src/pipeline/fetch-tw.ts",
+    "data:fetch:us": "tsx src/pipeline/fetch-us.ts",
+    "data:build": "tsx src/pipeline/build.ts"
+  },
+  "dependencies": {
+    "lightweight-charts": "^4.2.3",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.3",
+    "vitest": "^2.1.8"
+  }
+}
