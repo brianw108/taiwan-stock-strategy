@@ -12,7 +12,9 @@ const money = (v: number) => `${v > 0 ? '+' : ''}${Math.round(v).toLocaleString(
 export function Paper() {
   const { book, save, sync, syncNow } = useBook()
   const [tab, setTab] = useStored<'real' | 'sim'>('paper-tab', 'real')
-  const live = book.positions.filter((p) => !p.deleted && !!p.real === (tab === 'real'))
+  const [mkt, setMkt] = useStored<'tw' | 'us'>('paper-mkt', 'tw')
+  const live = book.positions.filter((p) => !p.deleted && !!p.real === (tab === 'real') && p.market === mkt)
+  const cnt = (m: 'tw' | 'us') => book.positions.filter((p) => !p.deleted && !!p.real === (tab === 'real') && p.market === m && stats(p).open).length
   const open = live.filter((p) => stats(p).open)
   const closed = live.filter((p) => !stats(p).open)
   const realized = live.reduce((s, p) => s + stats(p).realized, 0)
@@ -23,11 +25,15 @@ export function Paper() {
       <div className="toolbar"><div className="seg">
         <button className={tab === 'real' ? 'on' : ''} onClick={() => setTab('real')}>真實持股</button>
         <button className={tab === 'sim' ? 'on' : ''} onClick={() => setTab('sim')}>模擬交易</button>
+      </div>
+      <div className="seg">
+        <button className={mkt === 'tw' ? 'on' : ''} onClick={() => setMkt('tw')}>台股 {cnt('tw') || ''}</button>
+        <button className={mkt === 'us' ? 'on' : ''} onClick={() => setMkt('us')}>美股 {cnt('us') || ''}</button>
       </div></div>
-      {tab === 'real' && <RealForm save={save} />}
+      {tab === 'real' && <RealForm key={mkt} market={mkt} save={save} />}
       <div className="tiles">
         <div className="tile"><label>持倉中</label><b>{open.length}</b><small>筆</small></div>
-        <div className="tile"><label>已實現損益</label><b className={dirClass(realized)}>{money(realized)}</b><small>已扣台股手續費、證交稅</small></div>
+        <div className="tile"><label>已實現損益</label><b className={dirClass(realized)}>{money(realized)}</b><small>{mkt === 'tw' ? '新台幣，已扣手續費、證交稅' : '美元，以零手續費計'}</small></div>
         <div className="tile"><label>已結束</label><b>{closed.length}</b><small>筆</small></div>
         <div className="tile"><label>勝率</label><b>{closed.length ? `${Math.round((wins / closed.length) * 100)}%` : '—'}</b><small>{wins} 勝 {closed.length - wins} 敗</small></div>
       </div>
@@ -58,28 +64,27 @@ export function Paper() {
   )
 }
 
-function RealForm({ save }: { save: (p: Position) => void }) {
-  const [code, setCode] = useState(''), [px, setPx] = useState(''), [lots, setLots] = useState('1')
+function RealForm({ market, save }: { market: 'tw' | 'us'; save: (p: Position) => void }) {
+  const [code, setCode] = useState(''), [px, setPx] = useState(''), [lots, setLots] = useState(market === 'tw' ? '1' : '10')
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10))
   const [dir, setDir] = useState<'long' | 'short'>('long')
   const [err, setErr] = useState('')
   const add = async () => {
     const c = code.trim().toUpperCase()
     if (!c || !(Number(px) > 0) || !(Number(lots) > 0)) { setErr('請填代號、成交價和張數'); return }
-    const market = /^[A-Z.]+$/.test(c) ? 'us' : 'tw'
     let name = c
-    try { name = (await loadStock(market, c)).name } catch { setErr(`找不到 ${c} 的資料，請確認代號`); return }
+    try { name = (await loadStock(market, c)).name } catch { setErr(`${market === 'tw' ? '台股' : '美股'}找不到 ${c}，請確認代號或切換市場`); return }
     const qty = Math.round(Number(lots) * (market === 'tw' ? 1000 : 1))
     save({ id: newId(), market, code: c, name, dir, real: true, signals: [], updatedAt: '', fills: [{ t: date.replace(/-/g, ''), kind: 'open', price: Number(px), qty, reason: '實際成交' }] })
     setCode(''); setPx(''); setErr('')
   }
   return (
     <section className="card entry">
-      <h2>新增實際持股</h2>
+      <h2>新增{market === 'tw' ? '台股' : '美股'}持股</h2>
       <div className="entry-grid">
-        <label>代號<input value={code} placeholder="2330 或 NVDA" onChange={(e) => { setCode(e.target.value); setErr('') }} /></label>
+        <label>代號<input value={code} placeholder={market === 'tw' ? '2330' : 'NVDA'} onChange={(e) => { setCode(e.target.value); setErr('') }} /></label>
         <label>成交價<input inputMode="decimal" value={px} onChange={(e) => { setPx(e.target.value); setErr('') }} /></label>
-        <label>張數（美股填股數）<input inputMode="decimal" value={lots} onChange={(e) => setLots(e.target.value)} /></label>
+        <label>{market === 'tw' ? '張數' : '股數'}<input inputMode="decimal" value={lots} onChange={(e) => setLots(e.target.value)} /></label>
         <label>買進日期<input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
       </div>
       <div className="entry-act">
