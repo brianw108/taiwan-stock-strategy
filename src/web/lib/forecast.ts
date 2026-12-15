@@ -131,6 +131,21 @@ export interface JournalDay {
 }
 
 type CostFn = (kind: 'buy' | 'sell', amount: number) => number
+/** 能否進場與理由（例如「三聲無奈、四面楚歌；空方 75／多方 0」或「空方 58 未達 40」） */
+export type EnterCheck = (i: number, side: Side) => boolean | { ok: boolean; why: string }
+
+/** 老王重點訊號的意義（寫進規則動作說明） */
+const LW_NOTE: Record<string, string> = {
+  san_sheng: '三聲無奈＝三陽開泰的反面，搶反彈要結束、沒賣的要出場',
+  si_mian: '四面楚歌＝季線失守、長線翻空，要認賠不能凹',
+  si_hai: '四海遊龍＝第一次站上 5、10、20、60 日線，長線順勢買點',
+  three_yang: '三陽開泰＝一次站上 5、10、20 日線，短線轉強',
+  break_ma10: '一條線失守＝波段漲勢結束',
+  ma60_down: '跌破季線（生命線）',
+  ma60_up: '站上季線（生命線）',
+  tangle_down: '四線糾結長黑跌破＝盤整後往下表態',
+  tangle_up: '四線糾結長紅突破＝盤整後往上表態',
+}
 
 /**
  * 每日操作復盤（多空搭配）：從你的實際進場日開始，逐日照老王規則操作——
@@ -141,7 +156,7 @@ type CostFn = (kind: 'buy' | 'sell', amount: number) => number
  * canEnter 由呼叫端用「當天以前」的資料判斷；成本依台股手續費、證交稅（放空賣出也課稅）。
  */
 export function dailyJournal(bars: Bar[], a: Analysis, dir: 'long' | 'short', entryDate: string, entryPrice: number, qty: number, cost: CostFn,
-  canEnter: (i: number, side: Side) => boolean = () => false): JournalDay[] {
+  canEnter: EnterCheck = () => false): JournalDay[] {
   const t0 = entryDate.length === 8 ? `${entryDate.slice(0, 4)}-${entryDate.slice(4, 6)}-${entryDate.slice(6)}` : entryDate
   const k = bars.findIndex((b) => b.t >= t0)
   if (k < 0) return []
@@ -152,18 +167,43 @@ export function dailyJournal(bars: Bar[], a: Analysis, dir: 'long' | 'short', en
   const out: JournalDay[] = []
   for (let i = k; i < bars.length; i++) {
     const b = bars[i], m5 = a.ma[5][i], m10 = a.ma[10][i]
-    const names = a.signals.filter((s) => s.i === i && DEF[s.id]?.source === 'laowang').map((s) => `${s.side === 'bull' ? '多' : '空'}・${DEF[s.id].name}`)
+    const lw = a.signals.filter((s) => s.i === i && DEF[s.id]?.source === 'laowang')
+    const names = lw.map((s) => `${s.side === 'bull' ? '多' : '空'}・${DEF[s.id].name}`)
+    const said = new Set<string>()
+    const notes = (sd: Side) => lw.filter((s) => s.side === sd && LW_NOTE[s.id] && !said.has(s.id)).map((s) => { said.add(s.id); return LW_NOTE[s.id] })
+    const check = (sd: Side) => { const r = canEnter(i, sd); return typeof r === 'boolean' ? { ok: r, why: '' } : r }
+    const p2 = (v: number) => v.toFixed(2)
     const acts: string[] = []
     const exit = (q: number) => { realized += pos * (b.c - avg) * q - cost(pos > 0 ? 'sell' : 'buy', b.c * q); held -= q; if (!held) pos = 0 }
     if (i === k) acts.push(`${dir === 'long' ? '買進' : '放空'} ${entryPrice}（你的進場）`)
-    else if (pos !== 0 && m10 != null && (pos > 0 ? b.c < m10 : b.c > m10)) { acts.push(pos > 0 ? '跌破 10 日線 → 多單全出' : '站上 10 日線 → 空單全部回補'); exit(held) }
-    else if (pos !== 0 && !halved && m5 != null && (pos > 0 ? b.c < m5 : b.c > m5)) { acts.push(pos > 0 ? '跌破 5 日線 → 多單賣一半' : '站上 5 日線 → 空單回補一半'); exit(Math.max(1, Math.floor(held / 2))); halved = true }
+    else if (pos !== 0 && m10 != null && (pos > 0 ? b.c < m10 : b.c > m10)) {
+      const extra = notes(pos > 0 ? 'bear' : 'bull')
+      acts.push(pos > 0
+        ? `多單全出：收盤 ${b.c} 跌破 10 日線 ${p2(m10)}（老王「一條線」：跌破就出、站回再買）${extra.length ? `；同時 ${extra.join('；')}` : ''}`
+        : `空單全部回補：收盤 ${b.c} 站上 10 日線 ${p2(m10)}（一條線站回，空方波段結束）${extra.length ? `；同時 ${extra.join('；')}` : ''}`)
+      exit(held)
+    } else if (pos !== 0 && !halved && m5 != null && (pos > 0 ? b.c < m5 : b.c > m5)) {
+      acts.push(pos > 0
+        ? `多單賣一半：收盤 ${b.c} 跌破 5 日線 ${p2(m5)}（老王分批出場第一步，剩下守 10 日線 ${m10 != null ? p2(m10) : '—'}）`
+        : `空單回補一半：收盤 ${b.c} 站上 5 日線 ${p2(m5)}（分批回補第一步，剩下守 10 日線 ${m10 != null ? p2(m10) : '—'}）`)
+      exit(Math.max(1, Math.floor(held / 2))); halved = true
+    }
     if (i > k && pos === 0 && m10 != null) {
       const open = (sgn: number) => { pos = sgn; held = qty; avg = b.c; halved = false; realized -= cost(sgn > 0 ? 'buy' : 'sell', b.c * qty) }
-      if (b.c > m10 && canEnter(i, 'bull')) { open(1); acts.push(`做多 ${b.c}`) }
-      else if (b.c < m10 && canEnter(i, 'bear')) { open(-1); acts.push(`放空 ${b.c}`) }
+      const up = b.c > m10 ? check('bull') : null, dn = b.c < m10 ? check('bear') : null
+      if (up?.ok) { open(1); acts.push(`做多 ${b.c}：列入今日做多標的（${up.why}），收在 10 日線 ${p2(m10)} 之上${notes('bull').length ? `；${notes('bull').join('；')}` : ''}`) }
+      else if (dn?.ok) { open(-1); acts.push(`放空 ${b.c}：列入今日做空標的（${dn.why}），收在 10 日線 ${p2(m10)} 之下${notes('bear').length ? `；${notes('bear').join('；')}` : ''}`) }
+      else if (!acts.length && lw.length) {
+        const bullSig = lw.some((s) => s.side === 'bull'), bearSig = lw.some((s) => s.side === 'bear')
+        if (bearSig && !bullSig && b.c > m10) acts.push(`空手觀望：有空方訊號，但收在 10 日線 ${p2(m10)} 之上，不放空`)
+        else if (bullSig && !bearSig && b.c < m10) acts.push(`空手觀望：有多方訊號，但收在 10 日線 ${p2(m10)} 之下，不做多`)
+        else acts.push(`空手觀望：${(up ?? dn)!.why}`)
+      }
     }
-    if (!acts.length) acts.push(pos > 0 ? '多單續抱' : pos < 0 ? '空單續抱' : '空手觀望')
+    if (!acts.length) acts.push(
+      pos > 0 ? `多單續抱：收在 5 日線 ${m5 != null ? p2(m5) : '—'}${halved ? `；已減碼，守 10 日線 ${m10 != null ? p2(m10) : '—'}` : ' 之上'}`
+      : pos < 0 ? `空單續抱：壓在 5 日線 ${m5 != null ? p2(m5) : '—'}${halved ? `；已回補一半，守 10 日線 ${m10 != null ? p2(m10) : '—'}` : ' 之下'}`
+      : '空手觀望：沒有列入今日進場標的')
     const unreal = held > 0 ? pos * (b.c - avg) * held - cost(pos > 0 ? 'sell' : 'buy', b.c * held) : 0
     const holdPnl = origSign * (b.c - entryPrice) * qty - origOpen - cost(dir === 'long' ? 'sell' : 'buy', b.c * qty)
     out.push({ t: b.t, c: b.c, chg: i > 0 ? b.c / bars[i - 1].c - 1 : 0, m5, m10, signals: names, action: acts.join('；'), ruleQty: pos * held, rulePnl: realized + unreal, holdPnl })

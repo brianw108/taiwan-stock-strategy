@@ -15,9 +15,18 @@ export function Insight({ p, bars, a, avg, qty }: { p: Position; bars: Bar[]; a:
     const ev = signalEvents(a, side, p.signals)
     const f0 = p.fills[0]
     const memo = new Map<number, ReturnType<typeof entryCandidates>>()
+    const scores = new Map<number, Analysis['score']>()
+    const scoreAt = (i: number) => { if (!scores.has(i)) scores.set(i, analyze(bars.slice(0, i + 1)).score); return scores.get(i)! }
     const canEnter = (i: number, sd: 'bull' | 'bear') => {   // 只用當天以前的資料判斷是否列入「今日進場標的」
       if (!memo.has(i)) memo.set(i, entryCandidates(analyze(bars.slice(0, i + 1))))
-      return memo.get(i)!.some((c) => c.side === sd)
+      const c = memo.get(i)!.find((x) => x.side === sd)
+      if (c) return { ok: true, why: `${c.ids.map((id) => DEF[id]?.name ?? id).join('、')}；${sd === 'bull' ? '多方' : '空方'}分數 ${c.score}` }
+      const sc = scoreAt(i)
+      const mine = sd === 'bull' ? sc.bull : sc.bear, opp = sd === 'bull' ? sc.bear : sc.bull
+      const why = mine >= 40 && opp < 30
+        ? `分數夠（${sd === 'bull' ? '多方' : '空方'} ${mine}），但今天沒有老王的${sd === 'bull' ? '做多' : '做空'}「進場」訊號，只有出場或趨勢訊號`
+        : `未達進場門檻：${sd === 'bull' ? '多方' : '空方'} ${mine}${mine < 40 ? '（需 ≥ 40）' : ''}、${sd === 'bull' ? '空方' : '多方'} ${opp}${opp >= 30 ? '（需 < 30）' : ''}`
+      return { ok: false, why }
     }
     const jr = f0 ? dailyJournal(bars, a, p.dir, f0.t, f0.price, f0.qty, (k, amt) => cost(p.market, p.code, k, amt), canEnter) : []
     return { jr, ev, fwd: forwardStats(bars, ev.idx, side), rp: replay(bars, a, ev.idx, side), sc: scenarios(bars, p.dir, avg, qty), sim: similar(bars) }
