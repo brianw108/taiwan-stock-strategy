@@ -118,3 +118,32 @@ describe('dailyJournal 站回再買', () => {
     expect(on[5].rulePnl).toBeGreaterThan(off[5].rulePnl)
   })
 })
+
+describe('adjustTw 台股還原價', () => {
+  it('跳動超過 10.5% 視為除權息／分割，之前的價格往前還原，之後不變', async () => {
+    const { adjustTw } = await import('../src/engine')
+    const raw: any = [['20260101', 100, 100, 100, 100, 1], ['20260102', 100, 100, 100, 100, 1], ['20260105', 80, 82, 79, 80, 1], ['20260106', 81, 81, 81, 81, 1]]
+    const { raw: out, factor } = adjustTw(raw)
+    expect(out[1][4]).toBeCloseTo(80)
+    expect(out[0][4]).toBeCloseTo(80)
+    expect(out[2][4]).toBe(80)
+    expect(factor).toEqual([0.8, 0.8, 1, 1])
+  })
+  it('一般漲跌（含 10% 漲停）不還原', async () => {
+    const { adjustTw } = await import('../src/engine')
+    const raw: any = [['20260101', 100, 100, 100, 100, 1], ['20260102', 110, 110, 110, 110, 1]]
+    expect(adjustTw(raw).factor).toEqual([1, 1])
+  })
+})
+
+describe('dailyJournal 不分批', () => {
+  it('single：跌破 5 日線不先賣一半，跌破 10 日線才一次全出', async () => {
+    const { dailyJournal } = await import('../src/web/lib/forecast')
+    const cs = [100, 100, 99, 97]
+    const b = cs.map((c, i) => ({ t: `2026-01-0${i + 1}`, o: c, h: c, l: c, c, v: 1 }))
+    const a: any = { ma: { 5: b.map(() => 99.5), 10: b.map(() => 98) }, signals: [] }
+    const j = dailyJournal(b as any, a, 'long', '20260101', 100, 10, () => 0, () => false, 'none', { single: true, exitMa: 10 })
+    expect(j[2].ruleQty).toBe(10)
+    expect(j[3].ruleQty).toBe(0)
+  })
+})

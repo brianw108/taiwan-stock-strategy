@@ -252,7 +252,15 @@ export function dailyJournal(bars: Bar[], a: Analysis, dir: 'long' | 'short', en
       const slope100 = m100 != null && m100p != null && (sd === 'bull' ? m100 > m100p : m100 < m100p)
       const tangleOk = tune.tangle && lw.some((x) => x.id === (sd === 'bull' ? 'tangle_up' : 'tangle_down')) && slope100
       const relax = tune.relax ?? 'strict'
-      if (trendRule === 'ppp' && !tangleOk && !aligned(i, sd === 'bull' ? 1 : -1, relax)) return `${sd === 'bull' ? '還沒排成 PPP' : '還沒排成逆PPP'}（目前${ppp === 'ppp' ? 'PPP' : ppp === 'reverse' ? '逆PPP' : '均線糾結'}${relax !== 'strict' ? `；放寬條件「${RELAX_LABEL[relax]}」也不符合` : ''}）`
+      if (trendRule === 'ppp' && !tangleOk && !aligned(i, sd === 'bull' ? 1 : -1, relax)) {
+        if (relax === 'strict') return `${sd === 'bull' ? '還沒排成 PPP' : '還沒排成逆PPP'}（目前${ppp === 'ppp' ? 'PPP' : ppp === 'reverse' ? '逆PPP' : '均線糾結'}）`
+        if (relax === 'slope') {
+          const s60 = a.ma[60]?.[i - 10], s100 = a.ma[100]?.[i - 10], n60 = a.ma[60]?.[i]
+          const dir = (n: number | null | undefined, o: number | null | undefined) => (n == null || o == null ? '—' : n > o ? '往上' : n < o ? '往下' : '持平')
+          return `大方向還不夠強：60 日線${dir(n60, s60)}、100 日線${dir(m100, s100)}，要兩條都${sd === 'bull' ? '往上' : '往下'}才${sd === 'bull' ? '做多' : '放空'}`
+        }
+        return `大方向不符合「${RELAX_LABEL[relax]}」（目前${ppp === 'ppp' ? 'PPP' : ppp === 'reverse' ? '逆PPP' : '均線糾結'}）`
+      }
       if (tune.spread && m5 != null && m20 != null && m10 != null) {
         const sp = (m5 / m20 - 1) * (sd === 'bull' ? 1 : -1)
         const m10p = a.ma[10][i - 1]
@@ -262,6 +270,13 @@ export function dailyJournal(bars: Bar[], a: Analysis, dir: 'long' | 'short', en
       return ''
     }
     const lw = a.signals.filter((s) => s.i === i && DEF[s.id]?.source === 'laowang')
+    /** 進場說明裡的大方向依據 */
+    const gateOk = (sd: Side) => {
+      const r = tune.relax ?? 'strict', bull = sd === 'bull'
+      if (r === 'strict') return bull ? '且 PPP' : '且逆PPP'
+      if (r === 'slope') return bull ? '且 60、100 日線都往上' : '且 60、100 日線都往下'
+      return `且符合「${RELAX_LABEL[r]}」`
+    }
     const names = lw.map((s) => `${s.side === 'bull' ? '多' : '空'}・${DEF[s.id].name}`)
     const said = new Set<string>()
     const notes = (sd: Side) => lw.filter((s) => s.side === sd && LW_NOTE[s.id] && !said.has(s.id)).map((s) => { said.add(s.id); return LW_NOTE[s.id] })
@@ -307,13 +322,13 @@ export function dailyJournal(bars: Bar[], a: Analysis, dir: 'long' | 'short', en
       const blockUp = up?.ok ? trendBlock('bull') : '', blockDn = dn?.ok ? trendBlock('bear') : ''
       if (blockUp) acts.push(`空手觀望：列入今日做多標的（${up!.why}），但${blockUp}`)
       else if (blockDn) acts.push(`空手觀望：列入今日做空標的（${dn!.why}），但${blockDn}`)
-      else if (up?.ok) { open(1); acts.push(`做多 ${b.c}：列入今日做多標的（${up.why}），收在 10 日線 ${p2(m10)} 之上${trendRule !== 'none' ? `、100 日線之上${trendRule === 'ppp' ? '且 PPP' : ''}` : ''}${notes('bull').length ? `；${notes('bull').join('；')}` : ''}`) }
-      else if (dn?.ok) { open(-1); acts.push(`放空 ${b.c}：列入今日做空標的（${dn.why}），收在 10 日線 ${p2(m10)} 之下${trendRule !== 'none' ? `、100 日線之下${trendRule === 'ppp' ? '且逆PPP' : ''}` : ''}${notes('bear').length ? `；${notes('bear').join('；')}` : ''}`) }
+      else if (up?.ok) { open(1); acts.push(`做多 ${b.c}：列入今日做多標的（${up.why}），收在 10 日線 ${p2(m10)} 之上${trendRule !== 'none' ? `、100 日線之上${trendRule === 'ppp' ? gateOk('bull') : ''}` : ''}${notes('bull').length ? `；${notes('bull').join('；')}` : ''}`) }
+      else if (dn?.ok) { open(-1); acts.push(`放空 ${b.c}：列入今日做空標的（${dn.why}），收在 10 日線 ${p2(m10)} 之下${trendRule !== 'none' ? `、100 日線之下${trendRule === 'ppp' ? gateOk('bear') : ''}` : ''}${notes('bear').length ? `；${notes('bear').join('；')}` : ''}`) }
       else if (!acts.length && lw.length) {
         const bullSig = lw.some((s) => s.side === 'bull'), bearSig = lw.some((s) => s.side === 'bear')
         if (bearSig && !bullSig && b.c > m10) acts.push(`空手觀望：有空方訊號，但收在 10 日線 ${p2(m10)} 之上，不放空`)
         else if (bullSig && !bearSig && b.c < m10) acts.push(`空手觀望：有多方訊號，但收在 10 日線 ${p2(m10)} 之下，不做多`)
-        else acts.push(`空手觀望：${(up ?? dn)?.why || `收盤 ${b.c} 剛好落在 10 日線 ${p2(m10)}，方向不明，不進場`}`)
+        else acts.push(`空手觀望：${(up ?? dn)?.why || (b.c === m10 ? `收盤 ${b.c} 剛好落在 10 日線 ${p2(m10)}，方向不明，不進場` : '沒有列入今日進場標的')}`)
       }
     }
     if (!acts.length) acts.push(

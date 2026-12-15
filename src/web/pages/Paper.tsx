@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { analyze, DEF, toBars } from '../../engine'
+import { adjustTw, analyze, DEF, toBars } from '../../engine'
 import { Loading } from '../components/bits'
 import { Insight } from '../components/Insight'
 import { dirClass, fmt, loadStock, ymd } from '../lib/data'
@@ -106,7 +106,13 @@ function OpenRow({ p, save }: { p: Position; save: (p: Position) => void }) {
   const [act, setAct] = useState<FillKind | null>(null)
   const [px, setPx] = useState('')
   const [show, setShow] = useState(false)
-  const bars = useMemo(() => (file.data ? toBars(file.data.bars) : []), [file.data])
+  /** 分析面板用還原價（台股除權息／分割前的價格往前還原），均線與訊號才不會被斷層拉歪 */
+  const adj = useMemo(() => {
+    if (!file.data) return null
+    const r = p.market === 'tw' ? adjustTw(file.data.bars) : { raw: file.data.bars, factor: file.data.bars.map(() => 1) }
+    const ab = toBars(r.raw)
+    return { bars: ab, a: analyze(ab), factor: r.factor }
+  }, [file.data, p.market])
   if (!a || !file.data) return <div className="pos"><b>{p.name}</b><Loading error={file.error} /></div>
   const last = file.data.bars[file.data.bars.length - 1]
   const price = a.state.close
@@ -140,7 +146,7 @@ function OpenRow({ p, save }: { p: Position; save: (p: Position) => void }) {
           <button className="ghost" onClick={() => { if (confirm(`刪除 ${p.name} 這筆紀錄？`)) save({ ...p, deleted: true }) }}>刪除</button>
         </div>
       )}
-      {show && <Insight p={p} bars={bars} a={a} avg={s.avg} qty={s.qty} />}
+      {show && adj && <Insight p={p} bars={adj.bars} a={adj.a} factor={adj.factor} avg={s.avg} qty={s.qty} />}
     </div>
   )
 }

@@ -108,3 +108,21 @@ export const DEFAULT_PARAMS: Params = {
 
 export const toBars = (raw: RawBar[]): Bar[] =>
   raw.map(([d, o, h, l, c, v]) => ({ t: `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}`, o, h, l, c, v }))
+
+/**
+ * 台股還原價：台股單日漲跌幅上限 10%，收盤跳動超過 10.5% 一定是除權息、減資或分割。
+ * 把那天之前的價格乘上「當天開盤／前一天收盤」往前還原，均線才不會被斷層拉歪。
+ * 回傳還原後的原始格式與每根 K 線的還原倍數（最後一根為 1；實際成交價 × 倍數＝還原價）。
+ */
+export function adjustTw(raw: RawBar[]): { raw: RawBar[]; factor: number[] } {
+  const out = raw.map((x) => [...x] as RawBar)
+  const factor = raw.map(() => 1)
+  let f = 1
+  for (let i = raw.length - 1; i > 0; i--) {
+    const prev = raw[i - 1][4], cur = raw[i][4]
+    if (prev > 0 && Math.abs(cur / prev - 1) > 0.105 && raw[i][1] > 0) f *= raw[i][1] / prev
+    factor[i - 1] = f
+    if (f !== 1) for (const k of [1, 2, 3, 4] as const) out[i - 1][k] = +(raw[i - 1][k] * f).toFixed(4)
+  }
+  return { raw: out, factor }
+}

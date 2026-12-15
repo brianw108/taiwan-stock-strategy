@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { analyze, DEF, entryCandidates, type Analysis, type Bar } from '../../engine'
 import { fmt, ymd } from '../lib/data'
-import { dailyJournal, TREND_LABEL, type TrendRule, type Tune, forwardStats, replay, scenarios, signalEvents, similar } from '../lib/forecast'
+import { dailyJournal, type TrendRule, type Tune, forwardStats, replay, scenarios, signalEvents, similar } from '../lib/forecast'
 import { cost, type Position } from '../lib/paper'
 import { useStored } from '../lib/store'
 
@@ -10,10 +10,21 @@ const cls = (v: number | null) => (v == null ? '' : v > 0 ? 'up' : v < 0 ? 'down
 const LV = { hold: '續抱', half: '減半', all: '全出' } as const
 
 /** 單一持股的歷史分析與模擬預測（規則結果，不是投資建議） */
-export function Insight({ p, bars, a, avg, qty }: { p: Position; bars: Bar[]; a: Analysis; avg: number; qty: number }) {
+/** 規則版本：預設＝2026-12 回測選定的建議規則；另外兩個只供對照，不需要使用者判斷 */
+const PRESET: Record<'rec' | 'old' | 'raw', { label: string; rule: TrendRule; tune: Tune; desc: string }> = {
+  rec: { label: '建議規則', rule: 'ppp', tune: { tangle: true, relax: 'slope', buffer: true, exitMa: 10, single: true },
+    desc: '大方向：做多要收在 100 日線之上且 60、100 日線都往上（做空反過來），或四線糾結長紅／長黑表態且 100 日線同向；進場：當天列入「今日進場標的」；出場：跌破 10 日線一次全出（空單站上 10 日線全部回補），需越過 1% 或連續兩天才算' },
+  old: { label: '舊版（PPP＋分批）', rule: 'ppp', tune: { tangle: true },
+    desc: '大方向要排成 PPP／逆PPP；多單跌破 5 日線先賣一半、跌破 10 日線全出（空單反過來）' },
+  raw: { label: '不看大方向', rule: 'none', tune: {},
+    desc: '只要列入「今日進場標的」就進場；跌破 5 日線先賣一半、跌破 10 日線全出' },
+}
+type PresetKey = keyof typeof PRESET
+
+export function Insight({ p, bars, a, factor, avg, qty }: { p: Position; bars: Bar[]; a: Analysis; factor?: number[]; avg: number; qty: number }) {
   const side = p.dir === 'long' ? 'bull' : 'bear'
-  const [trendRule, setTrendRule] = useStored<TrendRule>('trend-rule2', 'ppp')
-  const [tune, setTune] = useStored<Tune>('trend-tune2', { tangle: true })
+  const [preset, setPreset] = useStored<PresetKey>('journal-preset', 'rec')
+  const { rule: trendRule, tune } = PRESET[preset] ?? PRESET.rec
   const r = useMemo(() => {
     const ev = signalEvents(a, side, p.signals)
     const f0 = p.fills[0]
@@ -31,13 +42,16 @@ export function Insight({ p, bars, a, avg, qty }: { p: Position; bars: Bar[]; a:
         : `未達進場門檻：${sd === 'bull' ? '多方' : '空方'} ${mine}${mine < 40 ? '（需 ≥ 40）' : ''}、${sd === 'bull' ? '空方' : '多方'} ${opp}${opp >= 30 ? '（需 < 30）' : ''}`
       return { ok: false, why }
     }
-    const jr = f0 ? dailyJournal(bars, a, p.dir, f0.t, f0.price, f0.qty, (k, amt) => cost(p.market, p.code, k, amt), canEnter, trendRule, tune) : []
+    // 還原價：進場價也乘上進場日的還原倍數，跟還原後的 K 線放在同一個基準上比較
+    const fi = f0 ? bars.findIndex((b) => b.t >= `${f0.t.slice(0, 4)}-${f0.t.slice(4, 6)}-${f0.t.slice(6)}`) : -1
+    const fx = fi >= 0 && factor ? factor[fi] : 1
+    const jr = f0 ? dailyJournal(bars, a, p.dir, f0.t, +(f0.price * fx).toFixed(4), f0.qty, (k, amt) => cost(p.market, p.code, k, amt), canEnter, trendRule, tune) : []
     return { jr, ev, fwd: forwardStats(bars, ev.idx, side), rp: replay(bars, a, ev.idx, side), sc: scenarios(bars, p.dir, avg, qty), sim: similar(bars) }
-  }, [a, bars, side, p.signals, p.dir, avg, qty, trendRule, tune])
+  }, [a, bars, factor, side, p.signals, p.dir, avg, qty, trendRule, tune])
   const kinds = p.signals.filter((id) => DEF[id]?.source === 'laowang').map((id) => DEF[id].name).join('、')
   return (
     <div className="insight">
-      <Journal jr={r.jr} market={p.market} code={p.code} trendRule={trendRule} setTrendRule={setTrendRule} tune={tune} setTune={setTune} />
+      <Journal jr={r.jr} market={p.market} code={p.code} preset={preset} setPreset={setPreset} adjusted={!!factor?.some((f) => f !== 1)} />
       <section>
         <h3>① 訊號後走勢 <small className="muted">{r.ev.sameKind ? `同類訊號：${kinds}` : `所有老王${p.dir === 'long' ? '做多' : '做空'}進場訊號`}・共 {r.ev.idx.length} 次・{bars.length} 天資料</small></h3>
         {!r.ev.idx.length ? <p className="muted">這段資料裡沒有出現過，無法統計。</p> : (
@@ -79,13 +93,7 @@ export function Insight({ p, bars, a, avg, qty }: { p: Position; bars: Bar[]; a:
   )
 }
 
-const TUNE_LABEL: [keyof Tune, string, string][] = [
-  ['buffer', '出場緩衝', '收盤越過 10 日線超過 1%，或連續兩天越過，才全出／全部回補'],
-  ['tangle', '糾結表態放行', '「四線糾結長紅突破／長黑跌破」＋順 100 日線、100 日線也往同方向走，不必等 PPP 排好'],
-  ['spread', '盤整濾網', '5 日線與 20 日線順方向拉開 ≥ 1%、10 日線順方向彎，才進場'],
-]
-
-function Journal({ jr, market, code, trendRule, setTrendRule, tune, setTune }: { jr: ReturnType<typeof dailyJournal>; market: string; code: string; trendRule: TrendRule; setTrendRule: (t: TrendRule) => void; tune: Tune; setTune: (t: Tune) => void }) {
+function Journal({ jr, market, code, preset, setPreset, adjusted }: { jr: ReturnType<typeof dailyJournal>; market: string; code: string; preset: PresetKey; setPreset: (k: PresetKey) => void; adjusted: boolean }) {
   const [all, setAll] = useState(false)
   if (!jr.length) return <section><h3>每日操作復盤</h3><p className="muted">資料沒有涵蓋進場日，無法復盤。</p></section>
   const last = jr[jr.length - 1]
@@ -94,12 +102,9 @@ function Journal({ jr, market, code, trendRule, setTrendRule, tune, setTune }: {
   const money = (v: number) => `${v > 0 ? '+' : ''}${Math.round(v).toLocaleString()}`
   return (
     <section>
-      <h3>每日操作復盤 <small className="muted">多空搭配：多單跌破 5 日線減半、跌破 10 日線全出；空單站上 5 日線回補一半、站上 10 日線全部回補；空手時當天列入「今日進場標的」就順勢做多（10 日線之上）或放空（10 日線之下）；已扣{market === 'tw' ? '手續費與證交稅' : '交易成本（美股以 0 計）'}</small></h3>
-      <div className="seg small">{(Object.keys(TREND_LABEL) as TrendRule[]).map((t) => (
-        <button key={t} className={trendRule === t ? 'on' : ''} onClick={() => setTrendRule(t)}>{TREND_LABEL[t]}</button>
-      ))}</div>
-      <div className="seg small">{TUNE_LABEL.map(([k, lab, tip]) => (
-        <button key={k} title={tip} className={tune[k] ? 'on' : ''} onClick={() => setTune({ ...tune, [k]: !tune[k] })}>{tune[k] ? '✓ ' : ''}{lab}</button>
+      <h3>每日操作復盤 <small className="muted">{(PRESET[preset] ?? PRESET.rec).desc}；已扣{market === 'tw' ? '手續費與證交稅' : '交易成本（美股以 0 計）'}{adjusted ? '；除權息前的價格已還原' : ''}</small></h3>
+      <div className="seg small">{(Object.keys(PRESET) as PresetKey[]).map((k) => (
+        <button key={k} className={preset === k ? 'on' : ''} onClick={() => setPreset(k)}>{PRESET[k].label}</button>
       ))}</div>
       <div className="ins-grid">
         <div className="ins-tile"><label>照規則操作</label><b className={cls(last.rulePnl)}>{money(last.rulePnl)}</b><small>{last.ruleQty > 0 ? `多單 ${last.ruleQty.toLocaleString()} 股` : last.ruleQty < 0 ? `空單 ${(-last.ruleQty).toLocaleString()} 股` : '目前空手'}</small></div>
