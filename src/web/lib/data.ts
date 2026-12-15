@@ -35,6 +35,13 @@ function get<T>(path: string): Promise<T> {
   return p
 }
 
+export interface AlertItem {
+  code: string; name: string; mkt: string; c: number; pct: number; vol: number
+  side: 'bull' | 'bear'; tier: 'homerun' | 'laowang'; ids: string[]; aiba: string[]; score: number; strike: boolean
+  ma5: number | null; ma10: number | null
+}
+export type AlertSide = { date: string; long: AlertItem[]; short: AlertItem[] } | null
+export const loadAlerts = () => get<{ tw: AlertSide; us: AlertSide }>('alerts.json')
 export const loadMeta = () => get<Meta>('meta.json')
 export const loadScan = (m: Market) => get<Scan>(`${m}/scan.json`)
 export const loadStock = (m: Market | 'index', code: string) => get<StockFile>(`${m}/${encodeURIComponent(code)}.json`)

@@ -11,7 +11,8 @@
     "data:fetch": "tsx src/pipeline/fetch-tw.ts && tsx src/pipeline/fetch-us.ts",
     "data:fetch:tw": "tsx src/pipeline/fetch-tw.ts",
     "data:fetch:us": "tsx src/pipeline/fetch-us.ts",
-    "data:build": "tsx src/pipeline/build.ts"
+    "data:build": "tsx src/pipeline/build.ts",
+    "notify": "tsx src/pipeline/notify-line.ts"
   },
   "dependencies": {
     "lightweight-charts": "^4.2.3",

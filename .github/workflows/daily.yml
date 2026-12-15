@@ -71,6 +71,20 @@ jobs:
 
       - run: npm run data:build
 
+      - name: LINE 推播今日進場標的
+        run: npm run notify
+        env:
+          LINE_CHANNEL_ACCESS_TOKEN: ${{ secrets.LINE_CHANNEL_ACCESS_TOKEN }}
+          LINE_USER_ID: ${{ secrets.LINE_USER_ID }}
+          SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
+
+      - name: 記錄已推播日期
+        working-directory: market-data
+        run: |
+          git add -A
+          git diff --cached --quiet || git commit -q -m "notified: $(TZ=Asia/Taipei date +%F)"
+          git push -q origin "HEAD:$DATA_BRANCH"
+
       - run: npm run build
 
       - uses: actions/upload-pages-artifact@v3

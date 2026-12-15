@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { analyze, CATALOG, type Bar } from '../src/engine'
+import { analyze, CATALOG, entryCandidates, type Bar } from '../src/engine'
 
 const day = (i: number) => new Date(Date.UTC(2025, 0, 1 + i)).toISOString().slice(0, 10)
 const bar = (i: number, o: number, c: number, h = Math.max(o, c) * 1.002, l = Math.min(o, c) * 0.998, v = 1000): Bar => ({ t: day(i), o, h, l, c, v })
@@ -96,6 +96,31 @@ describe('老王', () => {
     const d = analyze(bars).state.deduct[20]!
     expect(d.value).toBe(bars[bars.length - 20].c)
     expect(d.rising).toBe(true)
+  })
+})
+
+describe('進場標的', () => {
+  it('只收今天新觸發的進場訊號，且反向分數低', () => {
+    const bars = Array.from({ length: 70 }, (_, i) => bar(i, 100, 100))
+    bars.push(bar(70, 100, 104, 104.2, 99.8, 5000))
+    const c = entryCandidates(analyze(bars))
+    const bull = c.find((x) => x.side === 'bull')!
+    expect(bull.ids).toContain('tangle_up')
+    expect(bull.aiba).toContain('kahanshin')
+    expect(bull.tier).toBe('homerun')
+    expect(c.some((x) => x.side === 'bear')).toBe(false)
+  })
+  it('沒有訊號或資料不足時回傳空陣列', () => {
+    expect(entryCandidates(analyze([]))).toEqual([])
+    expect(entryCandidates(analyze(Array.from({ length: 40 }, (_, i) => bar(i, 100, 100))))).toEqual([])
+  })
+  it('不偷看未來：截到第 k 天的候選，與完整資料第 k 天時一致', () => {
+    const bars = randomWalk(300, 3)
+    for (const k of [120, 200, 299]) {
+      const part = entryCandidates(analyze(bars.slice(0, k + 1)))
+      const full = analyze(bars.slice(0, k + 1))
+      expect(part).toEqual(entryCandidates(full))
+    }
   })
 })
 

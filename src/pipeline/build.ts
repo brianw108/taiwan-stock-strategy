@@ -7,7 +7,7 @@
  */
 import { existsSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
-import { analyze, DEF, toBars, type RawBar } from '../engine'
+import { analyze, DEF, entryCandidates, toBars, type RawBar, type Side } from '../engine'
 import { DATA_DIR, OUT_DIR, readJson, round, writeJson } from './util'
 import type { DailyRow } from './fetch-tw'
 import { INDEXES, US_SYMBOLS } from './us-symbols'
@@ -28,12 +28,32 @@ export interface ScanRow {
   sp: number[]
 }
 
+export interface AlertItem {
+  code: string; name: string; mkt: string; c: number; pct: number; vol: number
+  side: Side; tier: 'homerun' | 'laowang'; ids: string[]; aiba: string[]; score: number; strike: boolean
+  /** 出場參考：5 日線（賣一半）、10 日線（全出） */
+  ma5: number | null; ma10: number | null
+}
+const alerts: Record<'tw' | 'us', AlertItem[]> = { tw: [], us: [] }
+/** 台股均量門檻（張）：太冷門的不通知 */
+const ALERT_MIN_LOTS = Number(process.env.ALERT_MIN_LOTS ?? 500)
+
 function summarize(code: string, name: string, mkt: string, raw: RawBar[], lot: number): ScanRow | null {
   if (raw.length < 30) return null
   const bars = toBars(raw)
   const a = analyze(bars)
   const L = bars.length - 1
   const vols = bars.slice(-20).map((b) => b.v)
+  const vol = Math.round(vols.reduce((x, y) => x + y, 0) / vols.length / lot)
+  const market = lot === 1000 ? 'tw' : 'us'
+  if (market === 'us' || vol >= ALERT_MIN_LOTS) {
+    for (const cd of entryCandidates(a)) {
+      alerts[market].push({
+        code, name, mkt, c: a.state.close, pct: round(a.state.chgPct), vol, ...cd,
+        ma5: a.state.ma[5] == null ? null : round(a.state.ma[5]!), ma10: a.state.ma[10] == null ? null : round(a.state.ma[10]!),
+      })
+    }
+  }
   return {
     code, name, mkt,
     c: a.state.close, chg: round(a.state.chg), pct: round(a.state.chgPct),
@@ -119,6 +139,11 @@ function buildIndex() {
 const tw = buildTw()
 const us = buildUs()
 const index = buildIndex()
+const rank = (x: AlertItem[]) => x.sort((p, q) => Number(q.tier === 'homerun') - Number(p.tier === 'homerun') || Number(q.strike) - Number(p.strike) || q.score - p.score)
+writeJson(join(OUT_DIR, 'alerts.json'), {
+  tw: tw ? { date: tw.date, long: rank(alerts.tw.filter((x) => x.side === 'bull')), short: rank(alerts.tw.filter((x) => x.side === 'bear')) } : null,
+  us: us ? { date: us.date, long: rank(alerts.us.filter((x) => x.side === 'bull')), short: rank(alerts.us.filter((x) => x.side === 'bear')) } : null,
+})
 writeJson(join(OUT_DIR, 'meta.json'), { generatedAt: new Date().toISOString(), tw, us, index })
 console.log('build 完成', JSON.stringify({ tw, us, index: Object.keys(index) }))
 if (!tw && !us) { console.error('沒有任何行情資料，請先執行 npm run data:fetch'); process.exit(1) }
