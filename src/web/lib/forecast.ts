@@ -183,6 +183,12 @@ export interface Tune {
   relax?: Relax
   /** 站回再買／跌回再空：老王一條線「跌破就出、站回再買」。多單出場後、大方向仍允許做多時，收盤重新站回 10 日線就買回（空單鏡像），不必等新的進場訊號 */
   reentry?: boolean
+  /** 全出用哪條線：10（預設，老王一條線，賣一半看 5 日線）或 20（月線全出，賣一半改看 10 日線，讓獲利多跑一段） */
+  exitMa?: 10 | 20
+  /** 出清後冷卻幾個交易日不進新單（0＝不冷卻），用來降低進出頻率 */
+  cooldown?: number
+  /** 訊號出場：持多時出現跌破前低／跌破大量 K 低點／向下跳空缺口就全出（空單鏡像：突破前高／突破大量 K 高點／向上跳空缺口） */
+  sigExit?: boolean
 }
 export type Relax = 'strict' | 'three' | 'partial' | 'mid' | 'slope' | 'recent' | 'combo'
 export const RELAX_LABEL: Record<Relax, string> = {
@@ -194,6 +200,8 @@ export const RELAX_LABEL: Record<Relax, string> = {
   recent: '最近 10 天內曾經排成 PPP',
   combo: '四線全排好，或 60、100 日線順向且 20>60',
 }
+export const SIG_EXIT_LONG = new Set(['break_prev_low', 'bigvol_break_low', 'gap_down'])
+export const SIG_EXIT_SHORT = new Set(['break_prev_high', 'bigvol_break_high', 'gap_up'])
 export const SPREAD_MIN = 0.01, BUFFER_PCT = 0.01
 
 export function dailyJournal(bars: Bar[], a: Analysis, dir: 'long' | 'short', entryDate: string, entryPrice: number, qty: number, cost: CostFn,
@@ -206,10 +214,11 @@ export function dailyJournal(bars: Bar[], a: Analysis, dir: 'long' | 'short', en
   /** 部位方向：1 多、-1 空、0 空手 */
   let pos = origSign, held = qty, avg = entryPrice, realized = -origOpen, halved = false
   /** 最近一次出清的方向（站回再買用） */
-  let lastSide = 0
+  let lastSide = 0, lastExitI = -1e9
   const out: JournalDay[] = []
   for (let i = k; i < bars.length; i++) {
     const b = bars[i], m5 = a.ma[5][i], m10 = a.ma[10][i]
+    const fullP = tune.exitMa ?? 10, halfP = fullP === 20 ? 10 : 5, mF = a.ma[fullP]?.[i] ?? null, mH = a.ma[halfP]?.[i] ?? null
     const m20 = a.ma[20]?.[i] ?? null, m60 = a.ma[60]?.[i] ?? null, m100 = a.ma[100]?.[i] ?? null
     const ppp = m5 != null && m20 != null && m60 != null && m100 != null
       ? (m5 > m20 && m20 > m60 && m60 > m100 ? 'ppp' : m5 < m20 && m20 < m60 && m60 < m100 ? 'reverse' : null) : null
@@ -257,24 +266,31 @@ export function dailyJournal(bars: Bar[], a: Analysis, dir: 'long' | 'short', en
     const check = (sd: Side) => { const r = canEnter(i, sd); return typeof r === 'boolean' ? { ok: r, why: '' } : r }
     const p2 = (v: number) => v.toFixed(2)
     const acts: string[] = []
-    const exit = (q: number) => { realized += pos * (b.c - avg) * q - cost(pos > 0 ? 'sell' : 'buy', b.c * q); held -= q; if (!held) { lastSide = pos; pos = 0 } }
+    const exit = (q: number) => { realized += pos * (b.c - avg) * q - cost(pos > 0 ? 'sell' : 'buy', b.c * q); held -= q; if (!held) { lastSide = pos; pos = 0; lastExitI = i } }
     if (i === k) acts.push(`${dir === 'long' ? '買進' : '放空'} ${entryPrice}（你的進場）`)
-    else if (pos !== 0 && m10 != null && (pos > 0 ? b.c < m10 : b.c > m10) && (!tune.buffer || (pos > 0 ? b.c < m10 * (1 - BUFFER_PCT) : b.c > m10 * (1 + BUFFER_PCT)) || (() => {
-      const pc = bars[i - 1]?.c, pm = a.ma[10][i - 1]
+    else if (pos !== 0 && tune.sigExit && lw.some((x) => (pos > 0 ? SIG_EXIT_LONG : SIG_EXIT_SHORT).has(x.id))) {
+      const hit = lw.filter((x) => (pos > 0 ? SIG_EXIT_LONG : SIG_EXIT_SHORT).has(x.id)).map((x) => DEF[x.id].name).join('、')
+      acts.push(pos > 0 ? `多單全出：出現「${hit}」（訊號出場）` : `空單全部回補：出現「${hit}」（訊號出場）`)
+      exit(held)
+    } else if (pos !== 0 && mF != null && (pos > 0 ? b.c < mF : b.c > mF) && (!tune.buffer || (pos > 0 ? b.c < mF * (1 - BUFFER_PCT) : b.c > mF * (1 + BUFFER_PCT)) || (() => {
+      const pc = bars[i - 1]?.c, pm = a.ma[fullP][i - 1]
       return pc != null && pm != null && (pos > 0 ? pc < pm : pc > pm)
     })())) {
       const extra = notes(pos > 0 ? 'bear' : 'bull')
+      const why = fullP === 10 ? (pos > 0 ? '（老王「一條線」：跌破就出、站回再買）' : '（一條線站回，空方波段結束）') : '（月線出場：強勢時讓獲利多跑一段）'
       acts.push(pos > 0
-        ? `多單全出：收盤 ${b.c} 跌破 10 日線 ${p2(m10)}（老王「一條線」：跌破就出、站回再買）${extra.length ? `；同時 ${extra.join('；')}` : ''}`
-        : `空單全部回補：收盤 ${b.c} 站上 10 日線 ${p2(m10)}（一條線站回，空方波段結束）${extra.length ? `；同時 ${extra.join('；')}` : ''}`)
+        ? `多單全出：收盤 ${b.c} 跌破 ${fullP} 日線 ${p2(mF)}${why}${extra.length ? `；同時 ${extra.join('；')}` : ''}`
+        : `空單全部回補：收盤 ${b.c} 站上 ${fullP} 日線 ${p2(mF)}${why}${extra.length ? `；同時 ${extra.join('；')}` : ''}`)
       exit(held)
-    } else if (pos !== 0 && !halved && m5 != null && (pos > 0 ? b.c < m5 : b.c > m5)) {
+    } else if (pos !== 0 && !halved && mH != null && (pos > 0 ? b.c < mH : b.c > mH)) {
       acts.push(pos > 0
-        ? `多單賣一半：收盤 ${b.c} 跌破 5 日線 ${p2(m5)}（老王分批出場第一步，剩下守 10 日線 ${m10 != null ? p2(m10) : '—'}）`
-        : `空單回補一半：收盤 ${b.c} 站上 5 日線 ${p2(m5)}（分批回補第一步，剩下守 10 日線 ${m10 != null ? p2(m10) : '—'}）`)
+        ? `多單賣一半：收盤 ${b.c} 跌破 ${halfP} 日線 ${p2(mH)}（分批出場第一步，剩下守 ${fullP} 日線 ${mF != null ? p2(mF) : '—'}）`
+        : `空單回補一半：收盤 ${b.c} 站上 ${halfP} 日線 ${p2(mH)}（分批回補第一步，剩下守 ${fullP} 日線 ${mF != null ? p2(mF) : '—'}）`)
       exit(Math.max(1, Math.floor(held / 2))); halved = true
     }
-    if (i > k && pos === 0 && m10 != null) {
+    const cooling = !!tune.cooldown && i - lastExitI <= tune.cooldown
+    if (cooling && pos === 0 && i > k && i !== lastExitI) acts.push(`空手觀望：出清後冷卻中（第 ${i - lastExitI} 天，共 ${tune.cooldown} 天），不進新單`)
+    if (i > k && pos === 0 && m10 != null && !cooling) {
       const open = (sgn: number) => { pos = sgn; held = qty; avg = b.c; halved = false; realized -= cost(sgn > 0 ? 'buy' : 'sell', b.c * qty) }
       const pc = bars[i - 1]?.c, pm = a.ma[10][i - 1]
       const crossed = lastSide !== 0 && pc != null && pm != null && (lastSide > 0 ? pc <= pm && b.c > m10 : pc >= pm && b.c < m10)
