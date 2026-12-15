@@ -115,3 +115,52 @@ export function similar(bars: Bar[], win = 20, k = 5): Match[] {
   }
   return out
 }
+
+export interface JournalDay {
+  t: string; c: number; chg: number; m5: number | null; m10: number | null
+  /** 當天出現的老王訊號（名稱，含方向） */
+  signals: string[]
+  /** 規則動作：進場、減半、全出、再進場、續抱、空手觀望 */
+  action: string
+  /** 照規則操作後手上的股數 */
+  ruleQty: number
+  /** 照規則操作的累計損益（已實現＋未實現，已扣成本） */
+  rulePnl: number
+  /** 一直抱著不動的損益（已扣買進成本與假設今天賣出的成本） */
+  holdPnl: number
+}
+
+type CostFn = (kind: 'buy' | 'sell', amount: number) => number
+
+/**
+ * 每日操作復盤：從進場日起逐日照老王規則操作——跌破 5 日線減半、跌破 10 日線全出；
+ * 空手後若當天符合「今日進場標的」門檻（同方向老王進場訊號、分數 ≥ 40、反方向 < 30）且收在 10 日線正確一側，就用原數量以收盤再進場。對照「一直抱著」的損益。
+ * 訊號只用當天以前的資料算出（analyze 為因果計算），成本依台股手續費、證交稅。
+ */
+export function dailyJournal(bars: Bar[], a: Analysis, dir: 'long' | 'short', entryDate: string, entryPrice: number, qty: number, cost: CostFn,
+  /** 第 i 根能否再進場（預設：與「今日進場標的」同門檻，需呼叫端用當天以前的資料判斷） */ canReenter: (i: number) => boolean = () => false): JournalDay[] {
+  const t0 = entryDate.length === 8 ? `${entryDate.slice(0, 4)}-${entryDate.slice(4, 6)}-${entryDate.slice(6)}` : entryDate
+  const k = bars.findIndex((b) => b.t >= t0)
+  if (k < 0) return []
+  const long = dir === 'long', sign = long ? 1 : -1, side: Side = long ? 'bull' : 'bear'
+  const openCost = cost(long ? 'buy' : 'sell', entryPrice * qty)
+  let held = qty, avg = entryPrice, realized = -openCost, halved = false
+  const out: JournalDay[] = []
+  for (let i = k; i < bars.length; i++) {
+    const b = bars[i], m5 = a.ma[5][i], m10 = a.ma[10][i]
+    const todays = a.signals.filter((s) => s.i === i && DEF[s.id]?.source === 'laowang')
+    const names = todays.map((s) => `${s.side === 'bull' ? '多' : '空'}・${DEF[s.id].name}`)
+    const close = (q: number) => { realized += sign * (b.c - avg) * q - cost(long ? 'sell' : 'buy', b.c * q); held -= q }
+    let action: string
+    if (i === k) action = `進場 ${entryPrice}`
+    else if (held > 0 && m10 != null && (long ? b.c < m10 : b.c > m10)) { close(held); action = `${long ? '跌破' : '站上'} 10 日線 → 全出`; halved = false }
+    else if (held > 0 && !halved && m5 != null && (long ? b.c < m5 : b.c > m5)) { close(Math.max(1, Math.floor(held / 2))); halved = true; action = `${long ? '跌破' : '站上'} 5 日線 → 減半` }
+    else if (held === 0 && m10 != null && (long ? b.c > m10 : b.c < m10) && todays.some((s) => s.side === side && isLaowangEntry(s.id)) && canReenter(i)) {
+      held = qty; avg = b.c; halved = false; realized -= cost(long ? 'buy' : 'sell', b.c * qty); action = `再進場 ${b.c}`
+    } else action = held > 0 ? '續抱' : '空手觀望'
+    const unreal = held > 0 ? sign * (b.c - avg) * held - cost(long ? 'sell' : 'buy', b.c * held) : 0
+    const holdPnl = sign * (b.c - entryPrice) * qty - openCost - cost(long ? 'sell' : 'buy', b.c * qty)
+    out.push({ t: b.t, c: b.c, chg: i > 0 ? b.c / bars[i - 1].c - 1 : 0, m5, m10, signals: names, action, ruleQty: held, rulePnl: realized + unreal, holdPnl })
+  }
+  return out
+}

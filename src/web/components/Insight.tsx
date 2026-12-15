@@ -1,8 +1,8 @@
-import { useMemo } from 'react'
-import { DEF, type Analysis, type Bar } from '../../engine'
+import { useMemo, useState } from 'react'
+import { analyze, DEF, entryCandidates, type Analysis, type Bar } from '../../engine'
 import { fmt, ymd } from '../lib/data'
-import { forwardStats, replay, scenarios, signalEvents, similar } from '../lib/forecast'
-import type { Position } from '../lib/paper'
+import { dailyJournal, forwardStats, replay, scenarios, signalEvents, similar } from '../lib/forecast'
+import { cost, type Position } from '../lib/paper'
 
 const pc = (v: number | null) => (v == null ? '—' : `${v > 0 ? '+' : ''}${(v * 100).toFixed(1)}%`)
 const cls = (v: number | null) => (v == null ? '' : v > 0 ? 'up' : v < 0 ? 'down' : '')
@@ -13,11 +13,15 @@ export function Insight({ p, bars, a, avg, qty }: { p: Position; bars: Bar[]; a:
   const side = p.dir === 'long' ? 'bull' : 'bear'
   const r = useMemo(() => {
     const ev = signalEvents(a, side, p.signals)
-    return { ev, fwd: forwardStats(bars, ev.idx, side), rp: replay(bars, a, ev.idx, side), sc: scenarios(bars, p.dir, avg, qty), sim: similar(bars) }
+    const f0 = p.fills[0]
+    const reenter = (i: number) => entryCandidates(analyze(bars.slice(0, i + 1))).some((c) => c.side === side)  // 只用當天以前的資料
+    const jr = f0 ? dailyJournal(bars, a, p.dir, f0.t, f0.price, f0.qty, (k, amt) => cost(p.market, p.code, k, amt), reenter) : []
+    return { jr, ev, fwd: forwardStats(bars, ev.idx, side), rp: replay(bars, a, ev.idx, side), sc: scenarios(bars, p.dir, avg, qty), sim: similar(bars) }
   }, [a, bars, side, p.signals, p.dir, avg, qty])
   const kinds = p.signals.filter((id) => DEF[id]?.source === 'laowang').map((id) => DEF[id].name).join('、')
   return (
     <div className="insight">
+      <Journal jr={r.jr} dir={p.dir} market={p.market} code={p.code} />
       <section>
         <h3>① 訊號後走勢 <small className="muted">{r.ev.sameKind ? `同類訊號：${kinds}` : `所有老王${p.dir === 'long' ? '做多' : '做空'}進場訊號`}・共 {r.ev.idx.length} 次・{bars.length} 天資料</small></h3>
         {!r.ev.idx.length ? <p className="muted">這段資料裡沒有出現過，無法統計。</p> : (
@@ -56,5 +60,36 @@ export function Insight({ p, bars, a, avg, qty }: { p: Position; bars: Bar[]; a:
       </section>
       <p className="muted hint">以上是規則與歷史資料的統計結果，樣本少時參考性低；過去表現不代表未來，不是投資建議。</p>
     </div>
+  )
+}
+
+function Journal({ jr, dir, market, code }: { jr: ReturnType<typeof dailyJournal>; dir: 'long' | 'short'; market: string; code: string }) {
+  const [all, setAll] = useState(false)
+  if (!jr.length) return <section><h3>每日操作復盤</h3><p className="muted">資料沒有涵蓋進場日，無法復盤。</p></section>
+  const last = jr[jr.length - 1]
+  const diff = last.rulePnl - last.holdPnl
+  const rows = [...jr].reverse()
+  const money = (v: number) => `${v > 0 ? '+' : ''}${Math.round(v).toLocaleString()}`
+  return (
+    <section>
+      <h3>每日操作復盤 <small className="muted">從進場日起逐日照規則：跌破 5 日線減半、跌破 10 日線全出，空手後當天又列入「今日進場標的」且收在 10 日線{dir === 'long' ? '之上' : '之下'}才再進場；已扣{market === 'tw' ? '手續費與證交稅' : '交易成本（美股以 0 計）'}</small></h3>
+      <div className="ins-grid">
+        <div className="ins-tile"><label>照規則操作</label><b className={cls(last.rulePnl)}>{money(last.rulePnl)}</b><small>目前持股 {last.ruleQty.toLocaleString()} 股</small></div>
+        <div className="ins-tile"><label>一直抱著</label><b className={cls(last.holdPnl)}>{money(last.holdPnl)}</b><small>{jr.length} 個交易日</small></div>
+        <div className="ins-tile"><label>差距</label><b className={cls(diff)}>{money(diff)}</b><small>{Math.round(diff) === 0 ? '兩者相同' : diff > 0 ? '規則較好' : '一直抱較好'}</small></div>
+      </div>
+      <div className="jr-wrap"><table className="tbl jr"><thead><tr><th>日期</th><th className="num">收盤</th><th className="num">5日／10日</th><th>規則動作</th><th className="num">規則損益</th><th className="num">一直抱</th></tr></thead>
+        <tbody>{(all ? rows : rows.slice(0, 15)).map((d) => (
+          <tr key={d.t} className={/全出|減半|進場/.test(d.action) ? 'jr-act' : ''}>
+            <td>{ymd(d.t).slice(5)}<a className="jr-rp" href={`#/replay/${market}/${code}?at=${d.t}`} title="從這天復盤">▶</a></td>
+            <td className={`num ${cls(d.chg)}`}>{fmt(d.c)}<small>{pc(d.chg)}</small></td>
+            <td className="num muted">{fmt(d.m5)}<small>{fmt(d.m10)}</small></td>
+            <td><b>{d.action}</b>{d.signals.length > 0 && <small className="muted">{d.signals.join('、')}</small>}</td>
+            <td className={`num ${cls(d.rulePnl)}`}>{money(d.rulePnl)}<small className="muted">{d.ruleQty ? `${d.ruleQty.toLocaleString()} 股` : '空手'}</small></td>
+            <td className={`num ${cls(d.holdPnl)}`}>{money(d.holdPnl)}</td>
+          </tr>
+        ))}</tbody></table></div>
+      {rows.length > 15 && <button className="ghost" onClick={() => setAll(!all)}>{all ? '只看最近 15 天' : `展開全部 ${rows.length} 天`}</button>}
+    </section>
   )
 }

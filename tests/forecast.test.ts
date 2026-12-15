@@ -38,3 +38,19 @@ describe('持股分析', () => {
     expect(m[0].dist).toBeLessThan(0.001)
   })
 })
+
+describe('每日操作復盤', () => {
+  it('跌破 10 日線全出後鎖住損益，一直抱的損益繼續變動', async () => {
+    const { dailyJournal } = await import('../src/web/lib/forecast')
+    const cs = [...Array(12).fill(100), 110, 120, 130, 125, 118, 100, 90, 80]
+    const b = mk(cs)
+    const a = { ...fakeA(b), signals: [] } as unknown as Analysis
+    const j = dailyJournal(b, a, 'long', b[12].t, 110, 1000, () => 0)
+    expect(j[0].action).toContain('進場')
+    expect(j.find((d) => d.action.includes('減半'))?.t).toBe(b[16].t)
+    const out = j.find((d) => d.action.includes('全出'))!
+    expect(out.t).toBe(b[17].t)
+    expect(j[j.length - 1].rulePnl).toBeCloseTo(out.rulePnl)
+    expect(j[j.length - 1].holdPnl).toBeCloseTo((80 - 110) * 1000)
+  })
+})
