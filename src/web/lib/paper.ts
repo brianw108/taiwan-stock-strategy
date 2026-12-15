@@ -2,7 +2,7 @@
  * 模擬交易（前瞻式紙上交易）：純資料與計算，不碰畫面與儲存。
  * 一筆「部位」＝同一檔、同一方向從進場到全部出場；中間可加碼、分批出場。
  */
-import type { Analysis } from '../../engine'
+import { entryCandidates, type Analysis } from '../../engine'
 
 export type Dir = 'long' | 'short'
 export type FillKind = 'open' | 'add' | 'reduce' | 'close'
@@ -16,6 +16,8 @@ export interface Position {
   /** 進場當下觸發的訊號 */
   signals: string[]
   note?: string
+  /** true＝我真的有買的部位（手動輸入）；否則是模擬 */
+  real?: boolean
   fills: Fill[]
   /** 刪除用軟刪除，避免雲端合併時又被加回來 */
   deleted?: boolean
@@ -72,7 +74,7 @@ export function unrealized(p: Position, price: number): number {
   return (p.dir === 'long' ? 1 : -1) * (price - s.avg) * s.qty
 }
 
-export interface ExitHint { level: 'half' | 'all' | 'hold'; text: string }
+export interface ExitHint { level: 'half' | 'all' | 'hold' | 'add'; text: string }
 
 /**
  * 依老王的分批出場規則給提示（用最新收盤，或盤中試算接上的最後一根）：
@@ -90,6 +92,8 @@ export function exitHint(p: Position, a: Analysis): ExitHint {
   if (brk10) return { level: 'all', text: `${long ? '跌破' : '站上'} 10 日線（${m10.toFixed(2)}）：依規則${long ? '全部出場' : '全部回補'}。` }
   if (brk5 && !reduced) return { level: 'half', text: `${long ? '跌破' : '站上'} 5 日線（${m5.toFixed(2)}）：依規則先${long ? '賣' : '回補'}一半。` }
   if (brk5) return { level: 'hold', text: `已減碼；剩餘部位守 10 日線（${m10.toFixed(2)}）。` }
+  const again = entryCandidates(a).find((c) => c.side === (long ? 'bull' : 'bear'))
+  if (again) return { level: 'add', text: `續抱，且今天又出現同方向進場訊號${again.tier === 'homerun' ? '（全壘打）' : ''}：依規則可考慮加碼，停損守 10 日線（${m10.toFixed(2)}）。` }
   return { level: 'hold', text: `續抱：${long ? '收在' : '壓在'} 5 日線（${m5.toFixed(2)}）${long ? '之上' : '之下'}。` }
 }
 

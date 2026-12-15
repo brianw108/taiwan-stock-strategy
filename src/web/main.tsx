@@ -10,7 +10,7 @@ import { useHashRoute } from './lib/store'
 import type { Market } from './lib/data'
 import './styles.css'
 
-const NAV: [string, string, string][] = [['', '標的', '◎'], ['paper', '模擬', '◈'], ['scan', '選股', '⌕'], ['method', '方法', '☰']]
+const NAV: [string, string, string][] = [['', '標的', '◎'], ['paper', '部位', '◈'], ['scan', '選股', '⌕'], ['method', '方法', '☰']]
 
 function App() {
   const r = useHashRoute()

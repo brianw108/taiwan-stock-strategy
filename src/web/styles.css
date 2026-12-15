@@ -1,11 +1,12 @@
 :root {
-  /* Robinhood 式：純黑底、發絲線、單一強調色；漲跌色沿用台股慣例（紅漲綠跌） */
-  --bg: #000; --panel: #0e0e0f; --panel2: #1a1a1c; --line: #1f1f22;
-  --text: #fff; --muted: #8e8e93;
-  --up: #ff5000; --down: #00c805;
-  --aiba: #e8b931; --laowang: #5ac8fa; --accent: #fff;
-  --r: 16px;
-  color-scheme: dark;
+  /* 紫藍漸層：淡紫底、白色圓角卡、紫藍漸層主色；漲跌色沿用台股慣例（紅漲綠跌） */
+  --bg: #f0eeff; --panel: #fff; --panel2: #ece9ff; --line: #e3dfff;
+  --text: #2a2550; --muted: #7d77a8;
+  --up: #e5394b; --down: #12a150;
+  --aiba: #c98a00; --laowang: #3b7be0; --accent: #6a4ff0;
+  --grad: linear-gradient(100deg, #7b5cf5, #5b8cf7); --deep: #4330b8;
+  --r: 22px;
+  color-scheme: light;
 }
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
@@ -137,6 +138,7 @@ input[type=range] { accent-color: var(--accent); }
 .entry-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } .entry label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
 .entry input { width: 100%; } .entry-act { display: flex; justify-content: flex-end; gap: 8px; }
 .pos-hint { margin: 0; font-size: 14px; font-weight: 600; } .pos-hint.all { color: #ffb020; } .pos-hint.half { color: #ffd166; } .pos-hint.hold { color: var(--muted); font-weight: 500; }
+.pos-hint.add { color: #ff5000; } .pos.hint-add { box-shadow: inset 3px 0 0 #ff5000; padding-left: 12px; }
 .pos.hint-all { box-shadow: inset 3px 0 0 #ffb020; padding-left: 12px; }
 .pos-act { display: flex; gap: 8px; flex-wrap: wrap; } .pos-act button { border: 0; background: var(--panel2); border-radius: 999px; padding: 8px 16px; font-weight: 600; }
 .row-px span.muted { display: block; font-size: 12px; }
@@ -169,3 +171,35 @@ input[type=range] { accent-color: var(--accent); }
   .slider { grid-template-columns: 1fr 56px; } .slider span { grid-column: 1 / -1; }
   .actions { margin-left: 0; } .stock-head .btn { padding: 6px 10px; font-size: 13px; }
 }
+
+/* ===== 紫藍漸層主題覆寫 ===== */
+body { font-weight: 500; }
+.nav { background: var(--grad); color: #fff; border: 0; border-radius: 0 0 24px 24px; }
+.nav .brand span { color: rgba(255,255,255,.8); }
+.nav nav a { color: rgba(255,255,255,.75); } .nav nav a.on { background: rgba(255,255,255,.22); color: #fff; }
+.card, .tile, .index-card { box-shadow: 0 4px 0 var(--line); }
+.seg { background: #fff; box-shadow: 0 3px 0 var(--line); }
+.seg button.on { background: var(--accent); color: #fff; }
+.seg button.on.up { background: var(--up); } .seg button.on.down { background: var(--down); color: #fff; }
+select, input[type=text], .search input, .whatif input, .entry input { background: var(--panel2); border: 1px solid transparent; }
+select:focus, input:focus { border-color: var(--accent); }
+.btn.primary, .entry-act .act.up, .entry-act .act.down { background: var(--grad); color: #fff; border: 0; box-shadow: 0 4px 0 var(--deep); }
+.chips button.on, .trial { background: var(--accent); color: #fff; }
+.tabs button.on { border-color: var(--accent); }
+.search-pop { background: #fff; box-shadow: 0 12px 30px rgba(80,60,200,.18); } .search-pop a:hover { background: var(--panel2); }
+.alert-row, .pos { background: #fff; border: 0; border-radius: var(--r); padding: 16px; margin: 10px 0; box-shadow: 0 4px 0 var(--line); }
+.alert-row.homerun, .alert-row.homerun.hr-bear { background: var(--grad); color: #fff; box-shadow: 0 6px 0 var(--deep), 0 0 28px rgba(123,92,245,.45); animation: hr-glow 2.2s ease-in-out infinite; }
+.alert-row.homerun .muted, .alert-row.homerun .row-px span, .alert-row.homerun .row-px b { color: #fff !important; }
+.hr-banner, .hr-bear .hr-banner { background: none; -webkit-text-fill-color: #ffe14d; color: #ffe14d; }
+.hr-banner small { color: rgba(255,255,255,.85); -webkit-text-fill-color: rgba(255,255,255,.85); }
+.alert-row.homerun .act.ghost { background: #fff; color: var(--accent); border-color: #fff; }
+.hr-count { color: var(--accent); }
+@keyframes hr-glow { 50% { box-shadow: 0 6px 0 var(--deep), 0 0 44px rgba(123,92,245,.7); } }
+.pos-act button { background: var(--panel2); color: var(--text); }
+.pos-hint.all { color: #d9480f; } .pos-hint.half { color: #c27c00; } .pos.hint-all { box-shadow: inset 4px 0 0 #d9480f, 0 4px 0 var(--line); }
+@media (max-width: 820px) {
+  .nav { border-radius: 0 0 20px 20px; }
+  .nav nav { background: #fff; border-top: 0; border-radius: 22px 22px 0 0; box-shadow: 0 -4px 20px rgba(80,60,200,.12); }
+  .nav nav a { color: var(--muted); } .nav nav a.on { color: var(--accent); }
+}
+.alert-row.homerun .badge { background: rgba(255,255,255,.92); color: var(--text); }

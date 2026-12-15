@@ -3,7 +3,7 @@ import { createChart, type IChartApi, type IPriceLine, type ISeriesApi, type Ser
 import { DEF, type Analysis, type Bar, type MaPeriod, type Source } from '../../engine'
 
 export const MA_COLOR: Record<MaPeriod, string> = { 5: '#f5c542', 10: '#9aa4b2', 20: '#2dd4bf', 60: '#58a6ff', 100: '#c084fc', 300: '#fb923c' }
-const UP = '#ff5000', DOWN = '#00c805'
+const UP = '#e5394b', DOWN = '#12a150'
 
 interface Props {
   bars: Bar[]
@@ -32,10 +32,10 @@ export function Chart({ bars, analysis, mas, sources, showLevels, span, follow, 
   useEffect(() => {
     const chart = createChart(box.current!, {
       autoSize: true,
-      layout: { background: { color: 'transparent' }, textColor: '#8e8e93', fontSize: 11 },
-      grid: { vertLines: { color: '#0c0c0d' }, horzLines: { color: '#131315' } },
-      rightPriceScale: { borderColor: '#1f1f22', scaleMargins: { top: 0.06, bottom: 0.24 } },
-      timeScale: { borderColor: '#1f1f22', rightOffset: 4 },
+      layout: { background: { color: 'transparent' }, textColor: '#7d77a8', fontSize: 11 },
+      grid: { vertLines: { color: '#f4f2ff' }, horzLines: { color: '#eeebff' } },
+      rightPriceScale: { borderColor: '#e3dfff', scaleMargins: { top: 0.06, bottom: 0.24 } },
+      timeScale: { borderColor: '#e3dfff', rightOffset: 4 },
       crosshair: { mode: 0 },
       localization: { dateFormat: 'yyyy/MM/dd' },
     })
@@ -106,7 +106,7 @@ export function Chart({ bars, analysis, mas, sources, showLevels, span, follow, 
       const close = bars.length ? bars[bars.length - 1].c : 0
       const near = (role: string) => analysis.levels.filter((l) => l.role === role).sort((x, y) => Math.abs(x.price - close) - Math.abs(y.price - close)).slice(0, 3)
       for (const lv of [...near('support'), ...near('resistance')]) {
-        const color = lv.role === 'support' ? 'rgba(255,80,0,.7)' : 'rgba(0,200,5,.7)'
+        const color = lv.role === 'support' ? 'rgba(229,57,75,.7)' : 'rgba(18,161,80,.7)'
         for (const price of lv.price2 != null ? [lv.price, lv.price2] : [lv.price])
           a.lines.push(a.candle.createPriceLine({ price, color, lineWidth: 1, lineStyle: lv.kind === 'round' ? 1 : 2, axisLabelVisible: false, title: lv.label }))
       }

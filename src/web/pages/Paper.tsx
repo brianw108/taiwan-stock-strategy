@@ -2,7 +2,8 @@ import { useMemo, useState } from 'react'
 import { analyze, DEF, toBars } from '../../engine'
 import { Loading } from '../components/bits'
 import { dirClass, fmt, loadStock, ymd } from '../lib/data'
-import { useBook, useCloudCfg } from '../lib/book'
+import { newId, useBook, useCloudCfg } from '../lib/book'
+import { useStored } from '../lib/store'
 import { exitHint, stats, unrealized, type FillKind, type Position } from '../lib/paper'
 import { useAsync } from '../lib/store'
 
@@ -10,14 +11,20 @@ const money = (v: number) => `${v > 0 ? '+' : ''}${Math.round(v).toLocaleString(
 
 export function Paper() {
   const { book, save, sync, syncNow } = useBook()
-  const live = book.positions.filter((p) => !p.deleted)
+  const [tab, setTab] = useStored<'real' | 'sim'>('paper-tab', 'real')
+  const live = book.positions.filter((p) => !p.deleted && !!p.real === (tab === 'real'))
   const open = live.filter((p) => stats(p).open)
   const closed = live.filter((p) => !stats(p).open)
   const realized = live.reduce((s, p) => s + stats(p).realized, 0)
   const wins = closed.filter((p) => stats(p).realized > 0).length
   return (
     <div className="page">
-      <h1>模擬交易</h1>
+      <h1>我的部位</h1>
+      <div className="toolbar"><div className="seg">
+        <button className={tab === 'real' ? 'on' : ''} onClick={() => setTab('real')}>真實持股</button>
+        <button className={tab === 'sim' ? 'on' : ''} onClick={() => setTab('sim')}>模擬交易</button>
+      </div></div>
+      {tab === 'real' && <RealForm save={save} />}
       <div className="tiles">
         <div className="tile"><label>持倉中</label><b>{open.length}</b><small>筆</small></div>
         <div className="tile"><label>已實現損益</label><b className={dirClass(realized)}>{money(realized)}</b><small>已扣台股手續費、證交稅</small></div>
@@ -26,8 +33,8 @@ export function Paper() {
       </div>
 
       <section className="card">
-        <h2>持倉 <small className="muted">出場提示依老王規則：跌破 5 日線減半、跌破 10 日線全出</small></h2>
-        {!open.length ? <p className="muted">還沒有持倉。到「標的」頁挑一檔按「模擬做多／放空」。</p> : <div className="list">{open.map((p) => <OpenRow key={p.id} p={p} save={save} />)}</div>}
+        <h2>持倉 <small className="muted">操作提示依老王規則：跌破 5 日線減半、跌破 10 日線全出、再出進場訊號可加碼（規則提示，非投資建議）</small></h2>
+        {!open.length ? <p className="muted">{tab === 'real' ? '還沒有輸入持股，用上面的表單新增你實際買的股票。' : '還沒有持倉。到「標的」頁挑一檔按「模擬做多／放空」。'}</p> : <div className="list">{open.map((p) => <OpenRow key={p.id} p={p} save={save} />)}</div>}
       </section>
 
       <section className="card">
@@ -48,6 +55,39 @@ export function Paper() {
 
       <CloudBox sync={sync} syncNow={syncNow} />
     </div>
+  )
+}
+
+function RealForm({ save }: { save: (p: Position) => void }) {
+  const [code, setCode] = useState(''), [px, setPx] = useState(''), [lots, setLots] = useState('1')
+  const [date, setDate] = useState(new Date().toISOString().slice(0, 10))
+  const [dir, setDir] = useState<'long' | 'short'>('long')
+  const [err, setErr] = useState('')
+  const add = async () => {
+    const c = code.trim().toUpperCase()
+    if (!c || !(Number(px) > 0) || !(Number(lots) > 0)) { setErr('請填代號、成交價和張數'); return }
+    const market = /^[A-Z.]+$/.test(c) ? 'us' : 'tw'
+    let name = c
+    try { name = (await loadStock(market, c)).name } catch { setErr(`找不到 ${c} 的資料，請確認代號`); return }
+    const qty = Math.round(Number(lots) * (market === 'tw' ? 1000 : 1))
+    save({ id: newId(), market, code: c, name, dir, real: true, signals: [], updatedAt: '', fills: [{ t: date.replace(/-/g, ''), kind: 'open', price: Number(px), qty, reason: '實際成交' }] })
+    setCode(''); setPx(''); setErr('')
+  }
+  return (
+    <section className="card entry">
+      <h2>新增實際持股</h2>
+      <div className="entry-grid">
+        <label>代號<input value={code} placeholder="2330 或 NVDA" onChange={(e) => { setCode(e.target.value); setErr('') }} /></label>
+        <label>成交價<input inputMode="decimal" value={px} onChange={(e) => { setPx(e.target.value); setErr('') }} /></label>
+        <label>張數（美股填股數）<input inputMode="decimal" value={lots} onChange={(e) => setLots(e.target.value)} /></label>
+        <label>買進日期<input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
+      </div>
+      <div className="entry-act">
+        <div className="seg"><button className={dir === 'long' ? 'on' : ''} onClick={() => setDir('long')}>買進</button><button className={dir === 'short' ? 'on' : ''} onClick={() => setDir('short')}>放空</button></div>
+        <button className="btn primary" onClick={add}>加入</button>
+      </div>
+      {err && <p className="down hint">{err}</p>}
+    </section>
   )
 }
 
@@ -76,7 +116,7 @@ function OpenRow({ p, save }: { p: Position; save: (p: Position) => void }) {
         <a href={`#/s/${p.market}/${p.code}`} className="row-id"><b>{p.name}</b><span className="muted">{p.code}・<span className={p.dir === 'long' ? 'up' : 'down'}>{p.dir === 'long' ? '做多' : '做空'}</span>・{ymd(s.openedAt)} 進場</span></a>
         <div className="row-px"><b className={dirClass(u)}>{money(u)}</b><span className="muted">現價 {fmt(price)}／成本 {fmt(s.avg)}・{s.qty.toLocaleString()} 股</span></div>
       </div>
-      <p className={`pos-hint ${hint.level}`}>{hint.level === 'all' ? '⚠ ' : hint.level === 'half' ? '△ ' : ''}{hint.text}</p>
+      <p className={`pos-hint ${hint.level}`}>{hint.level === 'all' ? '⚠ ' : hint.level === 'half' ? '△ ' : hint.level === 'add' ? '＋ ' : ''}{hint.text}</p>
       {act ? (
         <div className="whatif">
           <input inputMode="decimal" placeholder={`${KIND[act]}價（預設現價 ${fmt(price)}）`} value={px} onChange={(e) => setPx(e.target.value)} />
