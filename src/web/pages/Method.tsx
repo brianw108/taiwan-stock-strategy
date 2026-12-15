@@ -17,7 +17,7 @@ export function Method() {
           <li className="flat"><i /><b>大方向：</b>收盤在 100 日線之上只做多、之下只做空；再看 K 線與 5 日線的關係找進場點。</li>
           <li className="flat"><i /><b>出場：</b>波段目標 1–2 週，最長 1 個月；一個月沒表現就出場（時間停損）。</li>
           <li className="flat"><i /><b>部位：</b>用「空-多」記法分批建倉，可以用反向部位避險（練習回放頁可實際操作）。</li>
-          <li className="flat"><i /><b>正中直球：</b>書中是「只在最容易漲跌的場面出手」的原則，沒有數值定義。本工具的近似：100 日線方向 + PPP 或季線同向 + 兩日內有相場式進場訊號，且反向分數低。</li>
+          <li className="flat"><i /><b>正中直球：</b>書中是「只在最容易漲跌的場面出手」的原則，沒有數值定義。本工具不再單獨標示，精神併入「全壘打」。</li>
         </ul>
       </section>
 
@@ -32,8 +32,20 @@ export function Method() {
           <li className="flat"><i /><b>KD：</b>20 以下黃金交叉、80 以上死亡交叉準確率高，只當輔助確認。</li>
           <li className="flat"><i /><b>買點／空點：</b>四線糾結後長紅一次突破先買一半；鏡像的長黑跌破是最佳空點，但要跌破季線才有放空空間。</li>
           <li className="flat"><i /><b>量：</b>「高檔爆大量凶多吉少、低檔爆大量否極泰來」；大量 K 高點是壓力、低點是支撐，「破前低跑為先」。</li>
-          <li className="flat"><i /><b>RSI：</b>背離看轉折；連 3 天 &gt;80 或 &lt;20 是鈍化。<b>但 2026 年 57 集影片都沒提到 RSI</b>，這兩條只來自舊報導。</li>
+          <li className="flat"><i /><b>大量 K：</b>依 2026 影片改為波段最大量：創近 40 日新高量，且至少是 20 日均量 1.5 倍。</li>
+          <li className="flat"><i /><b>KD：</b>20 以下黃金交叉、80 以上死亡交叉。RSI 影片沒提，已移除。</li>
           <li className="flat"><i /><b>紀律：</b>停損要快、停利要慢；停損看支撐不看虧損百分比。</li>
+        </ul>
+      </section>
+
+      <section className="card">
+        <h2>進場標的與全壘打</h2>
+        <ul className="plain">
+          <li className="flat"><i /><b>主要看老王：</b>今天收盤觸發老王進場訊號；KD、缺口單獨出現不算，要搭配其他老王訊號。</li>
+          <li className="flat"><i /><b>分數門檻：</b>該方向 ≥ 40、反方向 &lt; 30。分數＝大方向（100 日線 15、PPP 20、季線 15、5 日線 8）＋近 5 天老王訊號（越近越高）。</li>
+          <li className="flat"><i /><b>過濾：</b>台股 20 日均量 ≥ 500 張；槓桿型與反向型 ETF 排除。</li>
+          <li className="flat"><i /><b>⚾ 全壘打：</b>相場式大方向同向——100 日線之上且 PPP（做空：之下且逆PPP）。只有 100 日線同向標「◎ 大方向同向」。</li>
+          <li className="flat"><i /><b>出場提示：</b>跌破 5 日線賣一半、跌破 10 日線全部出場（做空反之）。</li>
         </ul>
       </section>
 
