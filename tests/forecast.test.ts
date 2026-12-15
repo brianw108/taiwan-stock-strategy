@@ -90,3 +90,14 @@ describe('dailyJournal 出場緩衝', () => {
     expect(buf[2].ruleQty).toBe(0)
   })
 })
+
+describe('dailyJournal 收盤等於 10 日線', () => {
+  it('空手且有訊號、收盤剛好等於 10 日線時不會當掉', async () => {
+    const { dailyJournal } = await import('../src/web/lib/forecast')
+    const b = Array.from({ length: 4 }, (_, i) => ({ t: `2026-01-0${i + 1}`, o: 100, h: 100, l: 100, c: i === 1 ? 90 : 100, v: 1 }))
+    const m = b.map(() => 100)
+    const a: any = { ma: { 5: m, 10: m }, signals: [{ i: 2, t: b[2].t, id: 'si_mian', side: 'bear' }, { i: 2, t: b[2].t, id: 'si_hai', side: 'bull' }] }
+    const j = dailyJournal(b as any, a, 'long', '20260101', 100, 10, () => 0)
+    expect(j[2].action).toContain('剛好落在 10 日線')
+  })
+})

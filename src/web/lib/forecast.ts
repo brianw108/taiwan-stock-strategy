@@ -201,6 +201,7 @@ export function dailyJournal(bars: Bar[], a: Analysis, dir: 'long' | 'short', en
     /** 大方向擋下的理由（空字串＝放行） */
     const trendBlock = (sd: Side): string => {
       if (trendRule === 'none') return ''
+      if (m100 == null) return '100 日線還沒有資料（上市或資料不滿 100 天），判斷不了大方向，先不進場'
       const want = sd === 'bull' ? 'up' : 'down'
       if (trend !== want) return `收在 100 日線 ${m100 != null ? m100.toFixed(2) : '—'} ${trend === 'up' ? '之上（做多趨勢）' : '之下（做空趨勢）'}，不做逆勢${sd === 'bull' ? '多單' : '空單'}`
       const m100p = a.ma[100]?.[i - 10] ?? null
@@ -251,7 +252,7 @@ export function dailyJournal(bars: Bar[], a: Analysis, dir: 'long' | 'short', en
         const bullSig = lw.some((s) => s.side === 'bull'), bearSig = lw.some((s) => s.side === 'bear')
         if (bearSig && !bullSig && b.c > m10) acts.push(`空手觀望：有空方訊號，但收在 10 日線 ${p2(m10)} 之上，不放空`)
         else if (bullSig && !bearSig && b.c < m10) acts.push(`空手觀望：有多方訊號，但收在 10 日線 ${p2(m10)} 之下，不做多`)
-        else acts.push(`空手觀望：${(up ?? dn)!.why}`)
+        else acts.push(`空手觀望：${(up ?? dn)?.why || `收盤 ${b.c} 剛好落在 10 日線 ${p2(m10)}，方向不明，不進場`}`)
       }
     }
     if (!acts.length) acts.push(
