@@ -91,12 +91,13 @@ function Journal({ jr, market, code }: { jr: ReturnType<typeof dailyJournal>; di
         <div className="ins-tile"><label>一直抱著</label><b className={cls(last.holdPnl)}>{money(last.holdPnl)}</b><small>{jr.length} 個交易日</small></div>
         <div className="ins-tile"><label>差距</label><b className={cls(diff)}>{money(diff)}</b><small>{Math.round(diff) === 0 ? '兩者相同' : diff > 0 ? '規則較好' : '一直抱較好'}</small></div>
       </div>
-      <div className="jr-wrap"><table className="tbl jr"><thead><tr><th>日期</th><th className="num">收盤</th><th className="num">5日／10日</th><th>規則動作</th><th className="num">規則損益</th><th className="num">一直抱</th></tr></thead>
+      <div className="jr-wrap"><table className="tbl jr"><thead><tr><th>日期</th><th className="num">收盤</th><th className="num">5日／10日</th><th>大方向</th><th>規則動作</th><th className="num">規則損益</th><th className="num">一直抱</th></tr></thead>
         <tbody>{(all ? rows : rows.slice(0, 15)).map((d) => (
           <tr key={d.t} className={/續抱|觀望/.test(d.action) ? '' : 'jr-act'}>
             <td>{ymd(d.t).slice(5)}<a className="jr-rp" href={`#/replay/${market}/${code}?at=${d.t}`} title="從這天復盤">▶</a></td>
             <td className={`num ${cls(d.chg)}`}>{fmt(d.c)}<small>{pc(d.chg)}</small></td>
             <td className="num muted">{fmt(d.m5)}<small>{fmt(d.m10)}</small></td>
+            <td><span className={d.trend === 'up' ? 'up' : d.trend === 'down' ? 'down' : 'muted'}>{d.trend === 'up' ? '100 日線上・做多趨勢' : d.trend === 'down' ? '100 日線下・做空趨勢' : '—'}</span><small className="muted">100日 {fmt(d.m100)}・{d.ppp === 'ppp' ? 'PPP' : d.ppp === 'reverse' ? '逆PPP' : '均線糾結'}</small></td>
             <td><b>{d.action}</b>{d.signals.length > 0 && <small className="muted">{d.signals.join('、')}</small>}</td>
             <td className={`num ${cls(d.rulePnl)}`}>{money(d.rulePnl)}<small className="muted">{d.ruleQty > 0 ? `多 ${d.ruleQty.toLocaleString()}` : d.ruleQty < 0 ? `空 ${(-d.ruleQty).toLocaleString()}` : '空手'}</small></td>
             <td className={`num ${cls(d.holdPnl)}`}>{money(d.holdPnl)}</td>

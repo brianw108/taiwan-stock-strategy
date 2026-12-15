@@ -118,6 +118,11 @@ export function similar(bars: Bar[], win = 20, k = 5): Match[] {
 
 export interface JournalDay {
   t: string; c: number; chg: number; m5: number | null; m10: number | null
+  m20: number | null; m60: number | null; m100: number | null
+  /** 相場大方向：收在 100 日線之上＝做多趨勢、之下＝做空趨勢 */
+  trend: 'up' | 'down' | null
+  /** 均線排列：PPP（5＞20＞60＞100）、逆PPP（5＜20＜60＜100）、其他＝糾結 */
+  ppp: 'ppp' | 'reverse' | null
   /** 當天出現的老王訊號（名稱，含方向） */
   signals: string[]
   /** 規則動作：進場、續抱、減半、全出、做多／放空、回補、空手觀望（同一天可能先出場再反手） */
@@ -206,7 +211,11 @@ export function dailyJournal(bars: Bar[], a: Analysis, dir: 'long' | 'short', en
       : '空手觀望：沒有列入今日進場標的')
     const unreal = held > 0 ? pos * (b.c - avg) * held - cost(pos > 0 ? 'sell' : 'buy', b.c * held) : 0
     const holdPnl = origSign * (b.c - entryPrice) * qty - origOpen - cost(dir === 'long' ? 'sell' : 'buy', b.c * qty)
-    out.push({ t: b.t, c: b.c, chg: i > 0 ? b.c / bars[i - 1].c - 1 : 0, m5, m10, signals: names, action: acts.join('；'), ruleQty: pos * held, rulePnl: realized + unreal, holdPnl })
+    const m20 = a.ma[20]?.[i] ?? null, m60 = a.ma[60]?.[i] ?? null, m100 = a.ma[100]?.[i] ?? null
+    const ppp = m5 != null && m20 != null && m60 != null && m100 != null
+      ? (m5 > m20 && m20 > m60 && m60 > m100 ? 'ppp' : m5 < m20 && m20 < m60 && m60 < m100 ? 'reverse' : null) : null
+    const trend = m100 == null ? null : b.c > m100 ? 'up' : 'down'
+    out.push({ t: b.t, c: b.c, chg: i > 0 ? b.c / bars[i - 1].c - 1 : 0, m5, m10, m20, m60, m100, trend, ppp, signals: names, action: acts.join('；'), ruleQty: pos * held, rulePnl: realized + unreal, holdPnl })
   }
   return out
 }
