@@ -119,6 +119,13 @@ describe('進場標的', () => {
     expect(tier(true, null)).toBe('aligned')
     expect(tier(false, 'ppp')).toBe('laowang')
   })
+  it('KD、缺口單獨出現不列入', () => {
+    const a = analyze(Array.from({ length: 70 }, (_, i) => bar(i, 100, 100)))
+    const L = a.ma[5].length - 1
+    const only = (ids: string[]) => entryCandidates({ ...a, score: { ...a.score, bull: 60, bear: 0 }, signals: ids.map((id) => ({ id, i: L, side: 'bull' })) as typeof a.signals })
+    expect(only(['kd_gold_low', 'gap_up'])).toEqual([])
+    expect(only(['kd_gold_low', 'tangle_up'])[0].ids).toEqual(['kd_gold_low', 'tangle_up'])
+  })
   it('沒有訊號或資料不足時回傳空陣列', () => {
     expect(entryCandidates(analyze([]))).toEqual([])
     expect(entryCandidates(analyze(Array.from({ length: 40 }, (_, i) => bar(i, 100, 100))))).toEqual([])

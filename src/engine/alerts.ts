@@ -15,6 +15,9 @@ export const ALERT_MAX_OPPOSITE = 30
 /** 老王的趨勢／出場類訊號裡，影片明確當作進場點的（做多：四海遊龍；做空：三聲無奈、四面楚歌、破前低、破大量低點、多方缺口封閉＝假突破） */
 export const LAOWANG_EXTRA_ENTRY = new Set(['si_hai', 'san_sheng', 'si_mian', 'break_prev_low', 'bigvol_break_low', 'gap_fill_up'])
 
+/** 較弱的訊號：單獨出現不通知，要同方向還有其他老王進場訊號才算 */
+export const WEAK_ALONE = new Set(['kd_gold_low', 'gap_up', 'gap_fill_down', 'gap_fill_up'])
+
 export type Tier = 'homerun' | 'aligned' | 'laowang'
 export const TIER_RANK: Record<Tier, number> = { homerun: 2, aligned: 1, laowang: 0 }
 
@@ -35,7 +38,7 @@ export function entryCandidates(a: Analysis): Candidate[] {
     const ids = [...new Set(a.signals
       .filter((s) => s.i === L && s.side === side && DEF[s.id]?.source === 'laowang' && (DEF[s.id].kind === 'entry' || LAOWANG_EXTRA_ENTRY.has(s.id)))
       .map((s) => s.id))]
-    if (!ids.length) continue
+    if (!ids.some((id) => !WEAK_ALONE.has(id))) continue
     const mine = side === 'bull' ? a.score.bull : a.score.bear
     const opp = side === 'bull' ? a.score.bear : a.score.bull
     if (mine < ALERT_MIN || opp >= ALERT_MAX_OPPOSITE) continue
