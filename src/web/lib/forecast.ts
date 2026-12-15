@@ -181,6 +181,8 @@ export interface Tune {
   tangle?: boolean
   /** PPP 放寬方式（只在 trendRule='ppp' 時有用），見 RELAX_LABEL */
   relax?: Relax
+  /** 站回再買／跌回再空：老王一條線「跌破就出、站回再買」。多單出場後、大方向仍允許做多時，收盤重新站回 10 日線就買回（空單鏡像），不必等新的進場訊號 */
+  reentry?: boolean
 }
 export type Relax = 'strict' | 'three' | 'partial' | 'mid' | 'slope' | 'recent' | 'combo'
 export const RELAX_LABEL: Record<Relax, string> = {
@@ -203,6 +205,8 @@ export function dailyJournal(bars: Bar[], a: Analysis, dir: 'long' | 'short', en
   const origOpen = cost(dir === 'long' ? 'buy' : 'sell', entryPrice * qty)
   /** 部位方向：1 多、-1 空、0 空手 */
   let pos = origSign, held = qty, avg = entryPrice, realized = -origOpen, halved = false
+  /** 最近一次出清的方向（站回再買用） */
+  let lastSide = 0
   const out: JournalDay[] = []
   for (let i = k; i < bars.length; i++) {
     const b = bars[i], m5 = a.ma[5][i], m10 = a.ma[10][i]
@@ -253,7 +257,7 @@ export function dailyJournal(bars: Bar[], a: Analysis, dir: 'long' | 'short', en
     const check = (sd: Side) => { const r = canEnter(i, sd); return typeof r === 'boolean' ? { ok: r, why: '' } : r }
     const p2 = (v: number) => v.toFixed(2)
     const acts: string[] = []
-    const exit = (q: number) => { realized += pos * (b.c - avg) * q - cost(pos > 0 ? 'sell' : 'buy', b.c * q); held -= q; if (!held) pos = 0 }
+    const exit = (q: number) => { realized += pos * (b.c - avg) * q - cost(pos > 0 ? 'sell' : 'buy', b.c * q); held -= q; if (!held) { lastSide = pos; pos = 0 } }
     if (i === k) acts.push(`${dir === 'long' ? '買進' : '放空'} ${entryPrice}（你的進場）`)
     else if (pos !== 0 && m10 != null && (pos > 0 ? b.c < m10 : b.c > m10) && (!tune.buffer || (pos > 0 ? b.c < m10 * (1 - BUFFER_PCT) : b.c > m10 * (1 + BUFFER_PCT)) || (() => {
       const pc = bars[i - 1]?.c, pm = a.ma[10][i - 1]
@@ -272,7 +276,16 @@ export function dailyJournal(bars: Bar[], a: Analysis, dir: 'long' | 'short', en
     }
     if (i > k && pos === 0 && m10 != null) {
       const open = (sgn: number) => { pos = sgn; held = qty; avg = b.c; halved = false; realized -= cost(sgn > 0 ? 'buy' : 'sell', b.c * qty) }
-      const up = b.c > m10 ? check('bull') : null, dn = b.c < m10 ? check('bear') : null
+      const pc = bars[i - 1]?.c, pm = a.ma[10][i - 1]
+      const crossed = lastSide !== 0 && pc != null && pm != null && (lastSide > 0 ? pc <= pm && b.c > m10 : pc >= pm && b.c < m10)
+      const reBlock = tune.reentry && crossed ? trendBlock(lastSide > 0 ? 'bull' : 'bear') : 'x'
+      if (tune.reentry && crossed && !reBlock && !acts.some((x) => /全出|全部回補/.test(x))) {
+        open(lastSide)
+        acts.push(lastSide > 0
+          ? `站回再買 ${b.c}：收盤站回 10 日線 ${p2(m10)}（老王一條線：跌破就出、站回再買），大方向仍可做多`
+          : `跌回再空 ${b.c}：收盤跌回 10 日線 ${p2(m10)} 之下（一條線：站回就補、跌回再空），大方向仍可做空`)
+      }
+      const up = pos === 0 && b.c > m10 ? check('bull') : null, dn = pos === 0 && b.c < m10 ? check('bear') : null
       const blockUp = up?.ok ? trendBlock('bull') : '', blockDn = dn?.ok ? trendBlock('bear') : ''
       if (blockUp) acts.push(`空手觀望：列入今日做多標的（${up!.why}），但${blockUp}`)
       else if (blockDn) acts.push(`空手觀望：列入今日做空標的（${dn!.why}），但${blockDn}`)

@@ -101,3 +101,20 @@ describe('dailyJournal 收盤等於 10 日線', () => {
     expect(j[2].action).toContain('剛好落在 10 日線')
   })
 })
+
+describe('dailyJournal 站回再買', () => {
+  it('多單跌破 10 日線出場後，收盤重新站回就買回', async () => {
+    const { dailyJournal } = await import('../src/web/lib/forecast')
+    const cs = [100, 100, 95, 96, 104, 105]
+    const b = cs.map((c, i) => ({ t: `2026-01-0${i + 1}`, o: c, h: c, l: c, c, v: 1 }))
+    const m = b.map(() => 100)
+    const a: any = { ma: { 5: m, 10: m }, signals: [] }
+    const off = dailyJournal(b as any, a, 'long', '20260101', 100, 10, () => 0)
+    const on = dailyJournal(b as any, a, 'long', '20260101', 100, 10, () => 0, () => false, 'none', { reentry: true })
+    expect(off[4].ruleQty).toBe(0)
+    expect(on[2].ruleQty).toBe(0)
+    expect(on[4].action).toContain('站回再買')
+    expect(on[4].ruleQty).toBe(10)
+    expect(on[5].rulePnl).toBeGreaterThan(off[5].rulePnl)
+  })
+})
