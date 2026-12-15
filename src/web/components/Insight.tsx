@@ -12,7 +12,7 @@ const LV = { hold: '續抱', half: '減半', all: '全出' } as const
 /** 單一持股的歷史分析與模擬預測（規則結果，不是投資建議） */
 export function Insight({ p, bars, a, avg, qty }: { p: Position; bars: Bar[]; a: Analysis; avg: number; qty: number }) {
   const side = p.dir === 'long' ? 'bull' : 'bear'
-  const [trendRule, setTrendRule] = useStored<TrendRule>('trend-rule', 'none')
+  const [trendRule, setTrendRule] = useStored<TrendRule>('trend-rule2', 'ppp')
   const r = useMemo(() => {
     const ev = signalEvents(a, side, p.signals)
     const f0 = p.fills[0]
