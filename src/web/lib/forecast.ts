@@ -183,8 +183,8 @@ export interface Tune {
   relax?: Relax
   /** 站回再買／跌回再空：老王一條線「跌破就出、站回再買」。多單出場後、大方向仍允許做多時，收盤重新站回 10 日線就買回（空單鏡像），不必等新的進場訊號 */
   reentry?: boolean
-  /** 全出用哪條線：10（預設，老王一條線，賣一半看 5 日線）或 20（月線全出，賣一半改看 10 日線，讓獲利多跑一段） */
-  exitMa?: 10 | 20
+  /** 全出用哪條線（依股性）：5（短線股，跌破 5 日線全出、不分批）、10（預設，老王一條線，賣一半看 5 日線）、20（月線全出，賣一半看 10 日線） */
+  exitMa?: 5 | 10 | 20
   /** 出清後冷卻幾個交易日不進新單（0＝不冷卻），用來降低進出頻率 */
   cooldown?: number
   /** 訊號出場：持多時出現跌破前低／跌破大量 K 低點／向下跳空缺口就全出（空單鏡像：突破前高／突破大量 K 高點／向上跳空缺口） */
@@ -218,7 +218,7 @@ export function dailyJournal(bars: Bar[], a: Analysis, dir: 'long' | 'short', en
   const out: JournalDay[] = []
   for (let i = k; i < bars.length; i++) {
     const b = bars[i], m5 = a.ma[5][i], m10 = a.ma[10][i]
-    const fullP = tune.exitMa ?? 10, halfP = fullP === 20 ? 10 : 5, mF = a.ma[fullP]?.[i] ?? null, mH = a.ma[halfP]?.[i] ?? null
+    const fullP = tune.exitMa ?? 10, halfP = fullP === 20 ? 10 : fullP === 10 ? 5 : null, mF = a.ma[fullP]?.[i] ?? null, mH = halfP ? a.ma[halfP]?.[i] ?? null : null
     const m20 = a.ma[20]?.[i] ?? null, m60 = a.ma[60]?.[i] ?? null, m100 = a.ma[100]?.[i] ?? null
     const ppp = m5 != null && m20 != null && m60 != null && m100 != null
       ? (m5 > m20 && m20 > m60 && m60 > m100 ? 'ppp' : m5 < m20 && m20 < m60 && m60 < m100 ? 'reverse' : null) : null
@@ -277,7 +277,7 @@ export function dailyJournal(bars: Bar[], a: Analysis, dir: 'long' | 'short', en
       return pc != null && pm != null && (pos > 0 ? pc < pm : pc > pm)
     })())) {
       const extra = notes(pos > 0 ? 'bear' : 'bull')
-      const why = fullP === 10 ? (pos > 0 ? '（老王「一條線」：跌破就出、站回再買）' : '（一條線站回，空方波段結束）') : '（月線出場：強勢時讓獲利多跑一段）'
+      const why = fullP === 10 ? (pos > 0 ? '（老王「一條線」：跌破就出、站回再買）' : '（一條線站回，空方波段結束）') : fullP === 20 ? '（月線出場：強勢時讓獲利多跑一段）' : '（這檔股性看 5 日線，跌破就出）'
       acts.push(pos > 0
         ? `多單全出：收盤 ${b.c} 跌破 ${fullP} 日線 ${p2(mF)}${why}${extra.length ? `；同時 ${extra.join('；')}` : ''}`
         : `空單全部回補：收盤 ${b.c} 站上 ${fullP} 日線 ${p2(mF)}${why}${extra.length ? `；同時 ${extra.join('；')}` : ''}`)
