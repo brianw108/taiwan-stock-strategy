@@ -120,47 +120,53 @@ export interface JournalDay {
   t: string; c: number; chg: number; m5: number | null; m10: number | null
   /** 當天出現的老王訊號（名稱，含方向） */
   signals: string[]
-  /** 規則動作：進場、減半、全出、再進場、續抱、空手觀望 */
+  /** 規則動作：進場、續抱、減半、全出、做多／放空、回補、空手觀望（同一天可能先出場再反手） */
   action: string
-  /** 照規則操作後手上的股數 */
+  /** 照規則操作後手上的部位：多單為正、空單為負、0＝空手 */
   ruleQty: number
   /** 照規則操作的累計損益（已實現＋未實現，已扣成本） */
   rulePnl: number
-  /** 一直抱著不動的損益（已扣買進成本與假設今天賣出的成本） */
+  /** 一直抱著原部位不動的損益（已扣進場成本與假設今天出場的成本） */
   holdPnl: number
 }
 
 type CostFn = (kind: 'buy' | 'sell', amount: number) => number
 
 /**
- * 每日操作復盤：從進場日起逐日照老王規則操作——跌破 5 日線減半、跌破 10 日線全出；
- * 空手後若當天符合「今日進場標的」門檻（同方向老王進場訊號、分數 ≥ 40、反方向 < 30）且收在 10 日線正確一側，就用原數量以收盤再進場。對照「一直抱著」的損益。
- * 訊號只用當天以前的資料算出（analyze 為因果計算），成本依台股手續費、證交稅。
+ * 每日操作復盤（多空搭配）：從你的實際進場日開始，逐日照老王規則操作——
+ *   持有多單：收盤跌破 5 日線賣一半、跌破 10 日線全出。
+ *   持有空單：收盤站上 5 日線回補一半、站上 10 日線全部回補。
+ *   空手時（含當天剛出場）：當天列入「今日進場標的」做多且收在 10 日線之上 → 做多；
+ *                         列入做空且收在 10 日線之下 → 放空。數量都用原部位的股數、以收盤成交。
+ * canEnter 由呼叫端用「當天以前」的資料判斷；成本依台股手續費、證交稅（放空賣出也課稅）。
  */
 export function dailyJournal(bars: Bar[], a: Analysis, dir: 'long' | 'short', entryDate: string, entryPrice: number, qty: number, cost: CostFn,
-  /** 第 i 根能否再進場（預設：與「今日進場標的」同門檻，需呼叫端用當天以前的資料判斷） */ canReenter: (i: number) => boolean = () => false): JournalDay[] {
+  canEnter: (i: number, side: Side) => boolean = () => false): JournalDay[] {
   const t0 = entryDate.length === 8 ? `${entryDate.slice(0, 4)}-${entryDate.slice(4, 6)}-${entryDate.slice(6)}` : entryDate
   const k = bars.findIndex((b) => b.t >= t0)
   if (k < 0) return []
-  const long = dir === 'long', sign = long ? 1 : -1, side: Side = long ? 'bull' : 'bear'
-  const openCost = cost(long ? 'buy' : 'sell', entryPrice * qty)
-  let held = qty, avg = entryPrice, realized = -openCost, halved = false
+  const origSign = dir === 'long' ? 1 : -1
+  const origOpen = cost(dir === 'long' ? 'buy' : 'sell', entryPrice * qty)
+  /** 部位方向：1 多、-1 空、0 空手 */
+  let pos = origSign, held = qty, avg = entryPrice, realized = -origOpen, halved = false
   const out: JournalDay[] = []
   for (let i = k; i < bars.length; i++) {
     const b = bars[i], m5 = a.ma[5][i], m10 = a.ma[10][i]
-    const todays = a.signals.filter((s) => s.i === i && DEF[s.id]?.source === 'laowang')
-    const names = todays.map((s) => `${s.side === 'bull' ? '多' : '空'}・${DEF[s.id].name}`)
-    const close = (q: number) => { realized += sign * (b.c - avg) * q - cost(long ? 'sell' : 'buy', b.c * q); held -= q }
-    let action: string
-    if (i === k) action = `進場 ${entryPrice}`
-    else if (held > 0 && m10 != null && (long ? b.c < m10 : b.c > m10)) { close(held); action = `${long ? '跌破' : '站上'} 10 日線 → 全出`; halved = false }
-    else if (held > 0 && !halved && m5 != null && (long ? b.c < m5 : b.c > m5)) { close(Math.max(1, Math.floor(held / 2))); halved = true; action = `${long ? '跌破' : '站上'} 5 日線 → 減半` }
-    else if (held === 0 && m10 != null && (long ? b.c > m10 : b.c < m10) && todays.some((s) => s.side === side && isLaowangEntry(s.id)) && canReenter(i)) {
-      held = qty; avg = b.c; halved = false; realized -= cost(long ? 'buy' : 'sell', b.c * qty); action = `再進場 ${b.c}`
-    } else action = held > 0 ? '續抱' : '空手觀望'
-    const unreal = held > 0 ? sign * (b.c - avg) * held - cost(long ? 'sell' : 'buy', b.c * held) : 0
-    const holdPnl = sign * (b.c - entryPrice) * qty - openCost - cost(long ? 'sell' : 'buy', b.c * qty)
-    out.push({ t: b.t, c: b.c, chg: i > 0 ? b.c / bars[i - 1].c - 1 : 0, m5, m10, signals: names, action, ruleQty: held, rulePnl: realized + unreal, holdPnl })
+    const names = a.signals.filter((s) => s.i === i && DEF[s.id]?.source === 'laowang').map((s) => `${s.side === 'bull' ? '多' : '空'}・${DEF[s.id].name}`)
+    const acts: string[] = []
+    const exit = (q: number) => { realized += pos * (b.c - avg) * q - cost(pos > 0 ? 'sell' : 'buy', b.c * q); held -= q; if (!held) pos = 0 }
+    if (i === k) acts.push(`${dir === 'long' ? '買進' : '放空'} ${entryPrice}（你的進場）`)
+    else if (pos !== 0 && m10 != null && (pos > 0 ? b.c < m10 : b.c > m10)) { acts.push(pos > 0 ? '跌破 10 日線 → 多單全出' : '站上 10 日線 → 空單全部回補'); exit(held) }
+    else if (pos !== 0 && !halved && m5 != null && (pos > 0 ? b.c < m5 : b.c > m5)) { acts.push(pos > 0 ? '跌破 5 日線 → 多單賣一半' : '站上 5 日線 → 空單回補一半'); exit(Math.max(1, Math.floor(held / 2))); halved = true }
+    if (i > k && pos === 0 && m10 != null) {
+      const open = (sgn: number) => { pos = sgn; held = qty; avg = b.c; halved = false; realized -= cost(sgn > 0 ? 'buy' : 'sell', b.c * qty) }
+      if (b.c > m10 && canEnter(i, 'bull')) { open(1); acts.push(`做多 ${b.c}`) }
+      else if (b.c < m10 && canEnter(i, 'bear')) { open(-1); acts.push(`放空 ${b.c}`) }
+    }
+    if (!acts.length) acts.push(pos > 0 ? '多單續抱' : pos < 0 ? '空單續抱' : '空手觀望')
+    const unreal = held > 0 ? pos * (b.c - avg) * held - cost(pos > 0 ? 'sell' : 'buy', b.c * held) : 0
+    const holdPnl = origSign * (b.c - entryPrice) * qty - origOpen - cost(dir === 'long' ? 'sell' : 'buy', b.c * qty)
+    out.push({ t: b.t, c: b.c, chg: i > 0 ? b.c / bars[i - 1].c - 1 : 0, m5, m10, signals: names, action: acts.join('；'), ruleQty: pos * held, rulePnl: realized + unreal, holdPnl })
   }
   return out
 }

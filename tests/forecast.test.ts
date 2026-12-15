@@ -47,10 +47,30 @@ describe('每日操作復盤', () => {
     const a = { ...fakeA(b), signals: [] } as unknown as Analysis
     const j = dailyJournal(b, a, 'long', b[12].t, 110, 1000, () => 0)
     expect(j[0].action).toContain('進場')
-    expect(j.find((d) => d.action.includes('減半'))?.t).toBe(b[16].t)
+    expect(j.find((d) => d.action.includes('賣一半'))?.t).toBe(b[16].t)
     const out = j.find((d) => d.action.includes('全出'))!
     expect(out.t).toBe(b[17].t)
     expect(j[j.length - 1].rulePnl).toBeCloseTo(out.rulePnl)
     expect(j[j.length - 1].holdPnl).toBeCloseTo((80 - 110) * 1000)
+  })
+})
+
+describe('多空搭配', () => {
+  it('多單跌破 10 日線全出，同一天符合做空門檻就反手放空，站上 10 日線回補', async () => {
+    const { dailyJournal } = await import('../src/web/lib/forecast')
+    const cs = [...Array(12).fill(100), 110, 120, 130, 125, 118, 100, 90, 80, 95, 130]
+    const b = mk(cs)
+    const a = { ...fakeA(b), signals: [] } as unknown as Analysis
+    const j = dailyJournal(b, a, 'long', b[12].t, 110, 1000, () => 0, (i, sd) => sd === 'bear' && i === 17)
+    const flip = j.find((d) => d.t === b[17].t)!
+    expect(flip.action).toContain('多單全出')
+    expect(flip.action).toContain('放空 100')
+    expect(flip.ruleQty).toBe(-1000)
+    const cover = j.find((d) => /回補/.test(d.action))!
+    expect(cover.ruleQty).toBeLessThan(1000)
+    // 空單 100 進場：跌到 80 時空方賺錢；最後收 130 站上 10 日線全部回補
+    expect(j.find((d) => d.t === b[19].t)!.rulePnl).toBeGreaterThan(flip.rulePnl)
+    expect(j[j.length - 1].action).toContain('全部回補')
+    expect(j[j.length - 1].ruleQty).toBe(0)
   })
 })
