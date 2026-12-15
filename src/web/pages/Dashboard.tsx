@@ -190,7 +190,7 @@ function Row({ r, market, side }: { r: ScanRow; market: Market; side: Side }) {
       <div className="row-tags">
         {r.strike && <span className={`badge strike ${r.strike}`}>正中直球</span>}
         {r.ppp && <span className={`badge ${r.ppp === 'ppp' ? 'bull' : 'bear'} ghost`}>{r.ppp === 'ppp' ? 'PPP' : '逆PPP'}</span>}
-        {sigs.slice(0, 5).map(([id, age]) => <SigBadge key={id + age} id={id} age={age} />)}
+        {sigs.slice(0, 5).map(([id, age], k) => <SigBadge key={`${id}-${age}-${k}`} id={id} age={age} />)}
         {sigs.length > 5 && <span className="muted">+{sigs.length - 5}</span>}
       </div>
       <ScoreBar bull={r.bull} bear={r.bear} />

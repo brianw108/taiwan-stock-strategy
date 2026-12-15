@@ -53,6 +53,22 @@ export function Stock({ market, code }: { market: Market | 'index'; code: string
         {market !== 'index' && <button className={`star ${starred ? 'on' : ''}`} onClick={() => setWatch(toggle(watch, key))} title="加入自選">{starred ? '★' : '☆'}</button>}
       </div>
 
+      <section className="card">
+        <div className="chart-ctl">
+          <div className="chips tight">
+            {ALL_MA.map((p) => <button key={p} className={mas.includes(p) ? 'on' : ''} style={mas.includes(p) ? { background: MA_COLOR[p], color: '#000' } : undefined} onClick={() => setMas(toggle(mas, p).sort((x, y) => x - y))}>{p}日</button>)}
+          </div>
+          <div className="chips tight">
+            {(['aiba', 'laowang'] as Source[]).map((x) => <button key={x} className={`${sources.includes(x) ? 'on' : ''} src-${x}`} onClick={() => { setSources(toggle(sources, x)); setFocus(null) }}>{SOURCE_NAME[x]}訊號</button>)}
+            <button className={showLevels ? 'on' : ''} onClick={() => setShowLevels(!showLevels)}>支撐壓力</button>
+          </div>
+          <div className="seg small">{SPANS.map(([n, name]) => <button key={n} className={span === n ? 'on' : ''} onClick={() => setSpan(n)}>{name}</button>)}</div>
+        </div>
+        {focus && <p className="focus">圖上只顯示「{DEF[focus].name}」<button onClick={() => setFocus(null)}>顯示全部</button></p>}
+        <Chart bars={bars} analysis={a} mas={mas} sources={sources} showLevels={showLevels} span={Math.min(span, bars.length)} focusId={focus} />
+        <p className="muted hint">紅色▲＝偏多訊號、綠色▼＝偏空訊號（台股慣例：漲紅跌綠）。圖上只標權重較高的訊號，完整清單在下方時間軸。</p>
+      </section>
+
       <div className="verdicts">
         <Verdict title="相場式判讀" src="aiba" lines={aibaLines(a)} />
         <Verdict title="老王判讀" src="laowang" lines={laowangLines(a)} />
@@ -67,22 +83,6 @@ export function Stock({ market, code }: { market: Market | 'index'; code: string
           <ul><li className="up"><b>多方理由</b></li>{a.score.bullReasons.map((r) => <li key={r}>{r}</li>)}{!a.score.bullReasons.length && <li className="muted">目前沒有</li>}</ul>
           <ul><li className="down"><b>空方理由</b></li>{a.score.bearReasons.map((r) => <li key={r}>{r}</li>)}{!a.score.bearReasons.length && <li className="muted">目前沒有</li>}</ul>
         </div>
-      </section>
-
-      <section className="card">
-        <div className="chart-ctl">
-          <div className="chips tight">
-            {ALL_MA.map((p) => <button key={p} className={mas.includes(p) ? 'on' : ''} style={mas.includes(p) ? { borderColor: MA_COLOR[p], color: MA_COLOR[p] } : undefined} onClick={() => setMas(toggle(mas, p).sort((x, y) => x - y))}>{p}日</button>)}
-          </div>
-          <div className="chips tight">
-            {(['aiba', 'laowang'] as Source[]).map((x) => <button key={x} className={`${sources.includes(x) ? 'on' : ''} src-${x}`} onClick={() => { setSources(toggle(sources, x)); setFocus(null) }}>{SOURCE_NAME[x]}訊號</button>)}
-            <button className={showLevels ? 'on' : ''} onClick={() => setShowLevels(!showLevels)}>支撐壓力</button>
-          </div>
-          <div className="seg small">{SPANS.map(([n, name]) => <button key={n} className={span === n ? 'on' : ''} onClick={() => setSpan(n)}>{name}</button>)}</div>
-        </div>
-        {focus && <p className="focus">圖上只顯示「{DEF[focus].name}」<button onClick={() => setFocus(null)}>顯示全部</button></p>}
-        <Chart bars={bars} analysis={a} mas={mas} sources={sources} showLevels={showLevels} span={Math.min(span, bars.length)} focusId={focus} />
-        <p className="muted hint">紅色▲＝偏多訊號、綠色▼＝偏空訊號（台股慣例：漲紅跌綠）。圖上只標權重較高的訊號，完整清單在下方時間軸。</p>
       </section>
 
       {market !== 'index' && (
@@ -163,8 +163,7 @@ export function Stock({ market, code }: { market: Market | 'index'; code: string
             <Slider label="分歧／N大：5 日線回靠 20 日線的距離上限" v={params.nearPct} min={0.005} max={0.05} step={0.005} pctFmt on={(v) => setParams({ ...params, nearPct: v })} />
             <Slider label="四線糾結：均線最大價差" v={params.tanglePct} min={0.015} max={0.08} step={0.005} pctFmt on={(v) => setParams({ ...params, tanglePct: v })} />
             <Slider label="長紅／長黑：實體幅度下限" v={params.longBodyPct} min={0.015} max={0.06} step={0.005} pctFmt on={(v) => setParams({ ...params, longBodyPct: v })} />
-            <Slider label="大量 K：成交量為 20 日均量的幾倍" v={params.bigVolMult} min={1.5} max={4} step={0.25} on={(v) => setParams({ ...params, bigVolMult: v })} />
-            <Slider label="RSI 天數" v={params.rsiPeriod} min={5} max={14} step={1} on={(v) => setParams({ ...params, rsiPeriod: v })} />
+            <Slider label="大量 K：創 40 日新高量且為均量的幾倍" v={params.bigVolMult} min={1.5} max={4} step={0.25} on={(v) => setParams({ ...params, bigVolMult: v })} />
             <button className="ghost" onClick={() => setParams(DEFAULT_PARAMS)}>恢復預設</button>
           </div>
         </details>
@@ -266,7 +265,6 @@ export function laowangLines(a: Analysis): Line[] {
     else if (s.close >= s.ma[20]!) out.push({ tone: 'down', text: `跌破 5 日線、守住月線（${fmt(s.ma[20])}）：先賣一半，剩下以月線為準。` })
     else out.push({ tone: 'down', text: `月線（${fmt(s.ma[20])}）也跌破：依紀律全出，頭部頸線是最後防線。` })
   }
-  if (s.rsiBlunt) out.push({ tone: s.rsiBlunt === 'high' ? 'up' : 'down', text: s.rsiBlunt === 'high' ? `RSI ${s.rsi?.toFixed(0)} 高檔鈍化：強勢續漲，改看 5 日線，跌破才賣。` : `RSI ${s.rsi?.toFixed(0)} 低檔鈍化：弱勢續跌，沒站上 5 日線前不搶反彈。` })
   if (s.volRatio != null && s.volRatio >= 2) out.push({ tone: 'flat', text: `今天量比 ${s.volRatio.toFixed(1)} 倍：這根大量 K 的低點是支撐、高點是壓力。` })
   const trig = a.signals.filter((x) => L - x.i < 3 && DEF[x.id].source === 'laowang' && DEF[x.id].w >= 2)
   if (trig.length) out.push({ tone: trig[trig.length - 1].side === 'bull' ? 'up' : 'down', text: `近 3 根訊號：${trig.map((x) => DEF[x.id].name).join('、')}。` })

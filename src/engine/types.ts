@@ -87,7 +87,7 @@ export interface Params {
   tanglePct: number
   /** 長紅／長黑的實體幅度下限 */
   longBodyPct: number
-  /** 大量 K：成交量達 20 日均量幾倍 */
+  /** 大量 K：除了創近 40 日新高量，還要達 20 日均量幾倍 */
   bigVolMult: number
   /** 缺口最小幅度 */
   gapMinPct: number
@@ -100,7 +100,7 @@ export const DEFAULT_PARAMS: Params = {
   nearPct: 0.02,
   tanglePct: 0.035,
   longBodyPct: 0.025,
-  bigVolMult: 2,
+  bigVolMult: 1.5,
   gapMinPct: 0.005,
   rsiPeriod: 6,
   recentBars: 3,

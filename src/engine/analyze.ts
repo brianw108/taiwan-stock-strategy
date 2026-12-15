@@ -36,7 +36,6 @@ export function analyze(bars: Bar[], params: Partial<Params> = {}): Analysis {
   let pppRun = 0, revRun = 0, lastPpp = -999, lastRev = -999
   const bigVols: { i: number; hi: number; lo: number; red: boolean; brokeLo: boolean; brokeHi: boolean }[] = []
   const gaps: { i: number; lo: number; hi: number; dir: Side; filled: boolean }[] = []
-  let bluntHi = 0, bluntLo = 0, bluntHiEnd = -999, bluntLoEnd = -999
   let firedTryHi = -1, firedTryLo = -1, firedM = -1, firedW = -1, firedLow = -1, firedHigh = -1
   let pppState: State['ppp'] = null
 
@@ -161,7 +160,10 @@ export function analyze(bars: Bar[], params: Partial<Params> = {}): Analysis {
         if (b.red && !b.brokeLo && c[i] < b.lo) { b.brokeLo = true; if (b === lastRed(bigVols)) add(i, 'bigvol_break_low', `大量 K（${bars[b.i].t.slice(5)}）低點 ${f(b.lo)}`) }
         if (!b.brokeHi && c[i] > b.hi) { b.brokeHi = true; if (b === bigVols[bigVols.length - 1]) add(i, 'bigvol_break_high', `大量 K（${bars[b.i].t.slice(5)}）高點 ${f(b.hi)}`) }
       }
-      if (v[i] >= va * P.bigVolMult) {
+      // 老王 2026 影片：大量＝波段最大量（這裡取近 40 日新高量），再用均量倍數濾掉無意義的小量
+      let maxPrev = 0
+      for (let k = Math.max(0, i - 40); k < i; k++) if (v[k] > maxPrev) maxPrev = v[k]
+      if (v[i] > maxPrev && v[i] >= va * P.bigVolMult) {
         const s = Math.max(0, i - 119)
         let hi = -Infinity, lo = Infinity
         for (let k = s; k <= i; k++) { if (h[k] > hi) hi = h[k]; if (l[k] < lo) lo = l[k] }
@@ -230,29 +232,6 @@ export function analyze(bars: Bar[], params: Partial<Params> = {}): Analysis {
       if (kK[i - 1]! <= kD[i - 1]! && kK[i]! > kD[i]! && kD[i - 1]! <= 20) add(i, 'kd_gold_low', `K ${kK[i]!.toFixed(0)} D ${kD[i]!.toFixed(0)}`)
       if (kK[i - 1]! >= kD[i - 1]! && kK[i]! < kD[i]! && kD[i - 1]! >= 80) add(i, 'kd_dead_high', `K ${kK[i]!.toFixed(0)} D ${kD[i]!.toFixed(0)}`)
     }
-
-    // ── 老王：RSI 鈍化與背離 ──
-    const r = rsi[i]
-    if (r != null) {
-      bluntHi = r > 80 ? bluntHi + 1 : 0
-      bluntLo = r < 20 ? bluntLo + 1 : 0
-      if (bluntHi === 3) add(i, 'rsi_blunt_high', `RSI ${r.toFixed(0)}`)
-      if (bluntLo === 3) add(i, 'rsi_blunt_low', `RSI ${r.toFixed(0)}`)
-      if (bluntHi >= 3) bluntHiEnd = i
-      if (bluntLo >= 3) bluntLoEnd = i
-      if (a5 != null) {
-        if (bluntHiEnd > 0 && i - bluntHiEnd <= 10 && c[i] < a5) { bluntHiEnd = -999; add(i, 'rsi_blunt_high_end') }
-        if (bluntLoEnd > 0 && i - bluntLoEnd <= 10 && c[i] > a5) { bluntLoEnd = -999; add(i, 'rsi_blunt_low_end') }
-      }
-    }
-    if (shK >= 1 && swingHi[shK].i + W === i) {
-      const B = swingHi[shK], A = swingHi[shK - 1], ra = rsi[A.i], rb = rsi[B.i]
-      if (B.i - A.i <= 40 && ra != null && rb != null && B.price > A.price && rb < ra - 2 && ra >= 70) add(i, 'rsi_div_bear', `${bars[B.i].t.slice(5)} 創高，RSI ${ra.toFixed(0)}→${rb.toFixed(0)}`)
-    }
-    if (slK >= 1 && swingLo[slK].i + W === i) {
-      const B = swingLo[slK], A = swingLo[slK - 1], ra = rsi[A.i], rb = rsi[B.i]
-      if (B.i - A.i <= 40 && ra != null && rb != null && B.price < A.price && rb > ra + 2 && ra <= 30) add(i, 'rsi_div_bull', `${bars[B.i].t.slice(5)} 破底，RSI ${ra.toFixed(0)}→${rb.toFixed(0)}`)
-    }
   }
 
   // ── 目前狀態 ──
@@ -274,7 +253,7 @@ export function analyze(bars: Bar[], params: Partial<Params> = {}): Analysis {
     quarter: q60 == null || maUp[60] == null ? null : close > q60 && maUp[60] ? 'bull' : close < q60 && !maUp[60] ? 'bear' : 'neutral',
     deduct: { 20: deduct(20), 60: deduct(60) },
     run: above5 > 0 ? { dir: 'up', count: above5 } : below5 > 0 ? { dir: 'down', count: below5 } : null,
-    rsi: last(rsi), rsiBlunt: bluntHi >= 3 ? 'high' : bluntLo >= 3 ? 'low' : null,
+    rsi: last(rsi), rsiBlunt: null,
     stops: {
       ma5: maNow[5], ma10: maNow[10], ma20: maNow[20], ma60: maNow[60],
       swingLow: slK >= 0 ? swingLo[slK].price : null, swingHigh: shK >= 0 ? swingHi[shK].price : null,
