@@ -46,7 +46,9 @@ function summarize(code: string, name: string, mkt: string, raw: RawBar[], lot: 
   const vols = bars.slice(-20).map((b) => b.v)
   const vol = Math.round(vols.reduce((x, y) => x + y, 0) / vols.length / lot)
   const market = lot === 1000 ? 'tw' : 'us'
-  if (market === 'us' || vol >= ALERT_MIN_LOTS) {
+  // 槓桿型（代號尾 L、名稱含「正2」）與反向型（尾 R、名稱含「反1」）ETF 不列入進場標的
+  const levInv = market === 'tw' && (/^00\d+[LR]$/.test(code) || /正2|反1|反向|槓桿/.test(name))
+  if (!levInv && (market === 'us' || vol >= ALERT_MIN_LOTS)) {
     for (const cd of entryCandidates(a)) {
       alerts[market].push({
         code, name, mkt, c: a.state.close, pct: round(a.state.chgPct), vol, ...cd,
