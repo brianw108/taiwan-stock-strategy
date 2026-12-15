@@ -173,9 +173,13 @@ export const TREND_LABEL: Record<TrendRule, string> = { none: '不看大方向',
  * 調整選項（2026-12 金寶復盤後加入）：
  *   spread ＝盤整濾網：進場時 5 日線與 20 日線要順方向拉開 ≥ 1%，且 10 日線順方向彎（不在均線貼在一起的窄幅盤整進場）
  *   buffer ＝10 日線出場緩衝：收盤越過 10 日線超過 1%，或連續兩天越過，才全出／全部回補
- *   tangle ＝糾結表態放行：「四線糾結長紅突破／長黑跌破」＋順 100 日線，不必等 PPP 排好
+ *   tangle ＝糾結表態放行：「四線糾結長紅突破／長黑跌破」＋順 100 日線、且 100 日線順方向走，不必等 PPP 排好
  */
-export interface Tune { spread?: boolean; buffer?: boolean; tangle?: boolean }
+export interface Tune {
+  spread?: boolean; buffer?: boolean
+  /** 糾結表態放行；要 100 日線也順方向走（今天比 10 天前高／低），否則元晶 6/5、6/16 這種剛跌破的假表態會被軋 */
+  tangle?: boolean
+}
 export const SPREAD_MIN = 0.01, BUFFER_PCT = 0.01
 
 export function dailyJournal(bars: Bar[], a: Analysis, dir: 'long' | 'short', entryDate: string, entryPrice: number, qty: number, cost: CostFn,
@@ -199,7 +203,9 @@ export function dailyJournal(bars: Bar[], a: Analysis, dir: 'long' | 'short', en
       if (trendRule === 'none') return ''
       const want = sd === 'bull' ? 'up' : 'down'
       if (trend !== want) return `收在 100 日線 ${m100 != null ? m100.toFixed(2) : '—'} ${trend === 'up' ? '之上（做多趨勢）' : '之下（做空趨勢）'}，不做逆勢${sd === 'bull' ? '多單' : '空單'}`
-      const tangleOk = tune.tangle && lw.some((x) => x.id === (sd === 'bull' ? 'tangle_up' : 'tangle_down'))
+      const m100p = a.ma[100]?.[i - 10] ?? null
+      const slope100 = m100 != null && m100p != null && (sd === 'bull' ? m100 > m100p : m100 < m100p)
+      const tangleOk = tune.tangle && lw.some((x) => x.id === (sd === 'bull' ? 'tangle_up' : 'tangle_down')) && slope100
       if (trendRule === 'ppp' && !tangleOk && ppp !== (sd === 'bull' ? 'ppp' : 'reverse')) return `${sd === 'bull' ? '還沒排成 PPP' : '還沒排成逆PPP'}（目前${ppp === 'ppp' ? 'PPP' : ppp === 'reverse' ? '逆PPP' : '均線糾結'}）`
       if (tune.spread && m5 != null && m20 != null && m10 != null) {
         const sp = (m5 / m20 - 1) * (sd === 'bull' ? 1 : -1)

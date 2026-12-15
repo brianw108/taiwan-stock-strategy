@@ -13,7 +13,7 @@ const LV = { hold: '續抱', half: '減半', all: '全出' } as const
 export function Insight({ p, bars, a, avg, qty }: { p: Position; bars: Bar[]; a: Analysis; avg: number; qty: number }) {
   const side = p.dir === 'long' ? 'bull' : 'bear'
   const [trendRule, setTrendRule] = useStored<TrendRule>('trend-rule2', 'ppp')
-  const [tune, setTune] = useStored<Tune>('trend-tune', { buffer: true, tangle: true })
+  const [tune, setTune] = useStored<Tune>('trend-tune2', { tangle: true })
   const r = useMemo(() => {
     const ev = signalEvents(a, side, p.signals)
     const f0 = p.fills[0]
@@ -81,7 +81,7 @@ export function Insight({ p, bars, a, avg, qty }: { p: Position; bars: Bar[]; a:
 
 const TUNE_LABEL: [keyof Tune, string, string][] = [
   ['buffer', '出場緩衝', '收盤越過 10 日線超過 1%，或連續兩天越過，才全出／全部回補'],
-  ['tangle', '糾結表態放行', '「四線糾結長紅突破／長黑跌破」＋順 100 日線，不必等 PPP 排好'],
+  ['tangle', '糾結表態放行', '「四線糾結長紅突破／長黑跌破」＋順 100 日線、100 日線也往同方向走，不必等 PPP 排好'],
   ['spread', '盤整濾網', '5 日線與 20 日線順方向拉開 ≥ 1%、10 日線順方向彎，才進場'],
 ]
 
