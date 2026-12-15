@@ -24,7 +24,7 @@ function App() {
   return (
     <>
       <header className="nav">
-        <a className="brand" href="#/"><b>線圖訊號室</b><span>相場式 × 老王</span></a>
+        <a className="brand" href="#/"><b>好球帶</b><span>相場式 × 老王</span></a>
         <nav>{NAV.map(([k, name, icon]) => <a key={k} href={`#/${k}`} className={top === k ? 'on' : ''}><i>{icon}</i>{name}</a>)}</nav>
       </header>
       <main>{page}</main>
