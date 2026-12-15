@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { analyze, DEF, toBars } from '../../engine'
 import { Loading } from '../components/bits'
+import { Insight } from '../components/Insight'
 import { dirClass, fmt, loadStock, ymd } from '../lib/data'
 import { newId, useBook, useCloudCfg } from '../lib/book'
 import { useStored } from '../lib/store'
@@ -104,6 +105,8 @@ function OpenRow({ p, save }: { p: Position; save: (p: Position) => void }) {
   const s = stats(p)
   const [act, setAct] = useState<FillKind | null>(null)
   const [px, setPx] = useState('')
+  const [show, setShow] = useState(false)
+  const bars = useMemo(() => (file.data ? toBars(file.data.bars) : []), [file.data])
   if (!a || !file.data) return <div className="pos"><b>{p.name}</b><Loading error={file.error} /></div>
   const last = file.data.bars[file.data.bars.length - 1]
   const price = a.state.close
@@ -133,9 +136,11 @@ function OpenRow({ p, save }: { p: Position; save: (p: Position) => void }) {
           <button onClick={() => setAct('add')}>加碼</button>
           <button onClick={() => setAct('reduce')}>{p.dir === 'long' ? '賣一半' : '回補一半'}</button>
           <button className={hint.level === 'all' ? 'btn primary' : ''} onClick={() => setAct('close')}>{p.dir === 'long' ? '全部出場' : '全部回補'}</button>
-          <button className="ghost" onClick={() => { if (confirm(`刪除 ${p.name} 這筆模擬交易？`)) save({ ...p, deleted: true }) }}>刪除</button>
+          <button className={show ? 'on' : ''} onClick={() => setShow(!show)}>{show ? '收起分析' : '分析'}</button>
+          <button className="ghost" onClick={() => { if (confirm(`刪除 ${p.name} 這筆紀錄？`)) save({ ...p, deleted: true }) }}>刪除</button>
         </div>
       )}
+      {show && <Insight p={p} bars={bars} a={a} avg={s.avg} qty={s.qty} />}
     </div>
   )
 }

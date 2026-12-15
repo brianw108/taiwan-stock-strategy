@@ -60,10 +60,12 @@ export function Replay({ market, code }: { market?: Market; code?: string }) {
         ) : <p className="empty muted">還沒有紀錄，先來一題吧。</p>}
       </div>
     )
-  return <Game key={`${m}:${code}`} market={m} code={code.replace(/\?blind$/, '')} blindInit={code.endsWith('?blind')} onSave={(s) => setSessions([s, ...sessions].slice(0, 200))} />
+  const [bare, query = ''] = code.split('?')
+  const at = /(?:^|&)at=([\d-]+)/.exec(query)?.[1]
+  return <Game key={`${m}:${code}`} market={m} code={bare} blindInit={query.includes('blind')} at={at} onSave={(s) => setSessions([s, ...sessions].slice(0, 200))} />
 }
 
-function Game({ market, code, blindInit, onSave }: { market: Market; code: string; blindInit: boolean; onSave: (s: ReplaySession) => void }) {
+function Game({ market, code, blindInit, at, onSave }: { market: Market; code: string; blindInit: boolean; at?: string; onSave: (s: ReplaySession) => void }) {
   const file = useAsync(() => loadStock(market, code), [market, code])
   const all = useMemo(() => (file.data ? toBars(file.data.bars) : []), [file.data])
   const [start, setStart] = useState(0)
@@ -78,10 +80,13 @@ function Game({ market, code, blindInit, onSave }: { market: Market; code: strin
 
   useEffect(() => {
     if (!all.length) return
+    // 從持股分析點「復盤」進來：停在訊號出現的前一天，讓你自己判斷要不要進場
+    const k = at ? all.findIndex((b) => b.t >= at) : -1
+    if (k > 0) { setStart(k - 1); setPos(k - 1); return }
     const max = all.length - 40
     const st = max > MIN_START ? MIN_START + Math.floor(Math.random() * (max - MIN_START)) : Math.max(0, all.length - 60)
     setStart(st); setPos(st)
-  }, [all])
+  }, [all, at])
 
   const bars = useMemo(() => all.slice(0, pos + 1), [all, pos])
   const a = useMemo(() => analyze(bars), [bars])

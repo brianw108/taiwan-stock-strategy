@@ -203,3 +203,15 @@ select:focus, input:focus { border-color: var(--accent); }
   .nav nav a { color: var(--muted); } .nav nav a.on { color: var(--accent); }
 }
 .alert-row.homerun .badge { background: rgba(255,255,255,.92); color: var(--text); }
+
+/* 持股分析面板 */
+.insight { display: grid; gap: 14px; background: var(--panel2); border-radius: 18px; padding: 14px; }
+.insight section { background: #fff; border-radius: 16px; padding: 12px; }
+.insight h3 { margin: 0 0 8px; font-size: 15px; font-weight: 800; } .insight h3 small { display: block; font-size: 11px; font-weight: 500; margin-top: 2px; }
+.insight p { margin: 0 0 8px; font-size: 13px; } .insight .tbl { font-size: 12px; width: 100%; }
+.ins-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.ins-tile { background: var(--panel2); border-radius: 14px; padding: 10px; } .ins-tile label { display: block; font-size: 11px; color: var(--muted); }
+.ins-tile b { font-size: 20px; font-weight: 900; } .ins-tile small { display: block; font-size: 11px; }
+.insight tr.now td { font-weight: 800; background: var(--panel2); }
+.lv { border-radius: 999px; padding: 2px 9px; font-size: 11px; font-weight: 700; } .lv-hold { background: #ece9ff; color: #4a3fa0; } .lv-half { background: #fff1d6; color: #9a5b00; } .lv-all { background: #ffe1e1; color: #b3261e; }
+.pos-act button.on { background: var(--accent); color: #fff; }

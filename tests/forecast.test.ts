@@ -1,0 +1,40 @@
+import { describe, expect, it } from 'vitest'
+import type { Analysis, Bar } from '../src/engine'
+import { forwardStats, replay, scenarios, similar } from '../src/web/lib/forecast'
+
+const mk = (cs: number[]): Bar[] => cs.map((c, i) => ({ t: `d${String(i).padStart(3, '0')}`, o: c, h: c, l: c, c, v: 1000 }))
+const ma = (b: Bar[], k: number) => b.map((_, i) => (i < k - 1 ? null : b.slice(i - k + 1, i + 1).reduce((p, x) => p + x.c, 0) / k))
+const fakeA = (b: Bar[]) => ({ ma: { 5: ma(b, 5), 10: ma(b, 10) } } as unknown as Analysis)
+
+describe('持股分析', () => {
+  it('訊號後報酬：做多與做空方向相反，資料不夠的訊號不計', () => {
+    const b = mk(Array.from({ length: 30 }, (_, i) => 100 + i))
+    const up = forwardStats(b, [0, 25], 'bull')
+    expect(up[0].n).toBe(1)
+    expect(up[0].avg).toBeCloseTo(0.05)
+    expect(forwardStats(b, [0], 'bear')[0].avg).toBeCloseTo(-0.05)
+  })
+  it('出場回放：先破 5 日線減半、再破 10 日線全出', () => {
+    const cs = [...Array(12).fill(100), 110, 120, 130, 125, 118, 100, 90]
+    const b = mk(cs)
+    const r = replay(b, fakeA(b), [12], 'bull')
+    expect(r.trades).toHaveLength(1)
+    expect(r.trades[0].open).toBe(false)
+    // 減半在 16（118 < 5 日線 120.6）：+18%×0.5；全出在 17（100 < 10 日線）：-9.09%×0.5
+    expect(r.trades[0].ret).toBeCloseTo(0.5 * (118 / 110 - 1) + 0.5 * (100 / 110 - 1))
+  })
+  it('情境試算：大跌碰到 10 日線就是全出', () => {
+    const b = mk(Array.from({ length: 15 }, (_, i) => 100 + i))
+    const s = scenarios(b, 'long', 100, 1000, [-10, 0])
+    expect(s[0].level).toBe('all')
+    expect(s[1].level).toBe('hold')
+    expect(s[1].pnl).toBeCloseTo(14000)
+  })
+  it('相似走勢：重複出現的型態會被找到', () => {
+    const wave = Array.from({ length: 20 }, (_, i) => 100 + 10 * Math.sin(i / 3))
+    const b = mk([...wave, ...wave.map((x) => x + 50), ...wave, ...wave])
+    const m = similar(b, 20, 3)
+    expect(m.length).toBeGreaterThan(0)
+    expect(m[0].dist).toBeLessThan(0.001)
+  })
+})
