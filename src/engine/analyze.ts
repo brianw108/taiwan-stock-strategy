@@ -1,5 +1,5 @@
 import { DEF } from './catalog'
-import { pivots, roundStep, rsi as calcRsi, sma } from './indicators'
+import { kd as calcKd, pivots, roundStep, rsi as calcRsi, sma } from './indicators'
 import {
   DEFAULT_PARAMS, MA_PERIODS,
   type Analysis, type Bar, type Level, type MaPeriod, type Num, type Params, type Score, type Side, type Signal, type State,
@@ -20,6 +20,7 @@ export function analyze(bars: Bar[], params: Partial<Params> = {}): Analysis {
   const m5 = ma[5], m10 = ma[10], m20 = ma[20], m60 = ma[60], m100 = ma[100]
   const rsi = calcRsi(c, P.rsiPeriod)
   const vAvg = sma(v, 20)
+  const { k: kK, d: kD } = calcKd(h, l, c, 9)
   const signals: Signal[] = []
   const add = (i: number, id: string, note?: string) => signals.push({ i, t: bars[i].t, id, side: DEF[id].side, note })
 
@@ -30,7 +31,7 @@ export function analyze(bars: Bar[], params: Partial<Params> = {}): Analysis {
   let shK = -1, slK = -1, mhK = -1, mlK = -1 // 各 pivot 陣列「已確認到第幾個」
 
   // 逐日狀態
-  let above5 = 0, below5 = 0, above20 = 0
+  let above5 = 0, below5 = 0, above20 = 0, above10 = 0, allAbove = false, allBelow = false
   let lastGolden = -999, lastDead = -999, nDaiUsed = true, nDaiRevUsed = true
   let pppRun = 0, revRun = 0, lastPpp = -999, lastRev = -999
   const bigVols: { i: number; hi: number; lo: number; red: boolean; brokeLo: boolean; brokeHi: boolean }[] = []
@@ -60,6 +61,13 @@ export function analyze(bars: Bar[], params: Partial<Params> = {}): Analysis {
       if (below5 === 9 || below5 === 17) add(i, 'rule9_down', `連續 ${below5} 根收在 5 日線下`)
       // 老王：跌破 5 日線（先賣一半）
       if (c[i] < a5 && prevAbove5 >= 5) add(i, 'break_ma5', `5 日線 ${f(a5)}`)
+    }
+    // 老王（2026 影片）：一條線＝10 日線；跌破全出
+    const t10 = m10[i]
+    if (t10 != null) {
+      const prevAbove10 = above10
+      above10 = c[i] > t10 ? above10 + 1 : 0
+      if (c[i] < t10 && prevAbove10 >= 5) add(i, 'break_ma10', `10 日線 ${f(t10)}`)
     }
 
     // ── 相場：鳥嘴、分歧、N大 ──
@@ -133,6 +141,16 @@ export function analyze(bars: Bar[], params: Partial<Params> = {}): Analysis {
         const belowCnt = [m5[i - 1]!, m10[i - 1]!, p20].filter((x) => c[i - 1] < x).length
         if (belowCnt >= 2) add(i, 'three_yang')
       }
+      // 三聲無奈：收盤一次跌破 5、10、20 日線（前一日至少兩條在其上）
+      if (c[i] < Math.min(a5, a10, a20)) {
+        const aboveCnt = [m5[i - 1]!, m10[i - 1]!, p20].filter((x) => c[i - 1] > x).length
+        if (aboveCnt >= 2) add(i, 'san_sheng')
+      }
+      // 四海遊龍／四面楚歌：收盤同時站上（跌破）5、10、20、60 日線的第一天
+      const nowAll = c[i] > hiT, nowBelow = c[i] < loT
+      if (nowAll && !allAbove) add(i, 'si_hai')
+      if (nowBelow && !allBelow) add(i, 'si_mian')
+      allAbove = nowAll; allBelow = nowBelow
     }
 
     // ── 老王：大量 K ──
@@ -158,8 +176,8 @@ export function analyze(bars: Bar[], params: Partial<Params> = {}): Analysis {
     // ── 老王：缺口 ──
     for (const g of gaps) {
       if (g.filled) continue
-      if (g.dir === 'bull' && l[i] <= g.lo) { g.filled = true; if (i - g.i <= 60) add(i, 'gap_fill_up', `${bars[g.i].t.slice(5)} 缺口 ${f(g.lo)}–${f(g.hi)}`) }
-      if (g.dir === 'bear' && h[i] >= g.hi) { g.filled = true; if (i - g.i <= 60) add(i, 'gap_fill_down', `${bars[g.i].t.slice(5)} 缺口 ${f(g.lo)}–${f(g.hi)}`) }
+      if (g.dir === 'bull' && c[i] < g.lo) { g.filled = true; if (i - g.i <= 60) add(i, 'gap_fill_up', `${bars[g.i].t.slice(5)} 缺口 ${f(g.lo)}–${f(g.hi)}`) }
+      if (g.dir === 'bear' && c[i] > g.hi) { g.filled = true; if (i - g.i <= 60) add(i, 'gap_fill_down', `${bars[g.i].t.slice(5)} 缺口 ${f(g.lo)}–${f(g.hi)}`) }
     }
     if (l[i] > h[i - 1] && (l[i] - h[i - 1]) / h[i - 1] >= P.gapMinPct) {
       gaps.push({ i, lo: h[i - 1], hi: l[i], dir: 'bull', filled: false }); add(i, 'gap_up', `${f(h[i - 1])}–${f(l[i])}`)
@@ -205,6 +223,12 @@ export function analyze(bars: Bar[], params: Partial<Params> = {}): Analysis {
         for (let k = A.i; k <= B.i; k++) if (m5[k] != null && m5[k]! > neck) neck = m5[k]!
         if ((neck - Math.max(A.price, B.price)) / neck >= 0.025 && c[i] > neck && c[i - 1] <= neck) { firedW = B.i; add(i, 'w_bottom', `頸線 ${f(neck)}`) }
       }
+    }
+
+    // ── 老王：KD（20 以下黃金交叉、80 以上死亡交叉，輔助確認） ──
+    if (kK[i] != null && kD[i] != null && kK[i - 1] != null && kD[i - 1] != null) {
+      if (kK[i - 1]! <= kD[i - 1]! && kK[i]! > kD[i]! && kD[i - 1]! <= 20) add(i, 'kd_gold_low', `K ${kK[i]!.toFixed(0)} D ${kD[i]!.toFixed(0)}`)
+      if (kK[i - 1]! >= kD[i - 1]! && kK[i]! < kD[i]! && kD[i - 1]! >= 80) add(i, 'kd_dead_high', `K ${kK[i]!.toFixed(0)} D ${kD[i]!.toFixed(0)}`)
     }
 
     // ── 老王：RSI 鈍化與背離 ──

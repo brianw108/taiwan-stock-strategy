@@ -65,6 +65,32 @@ describe('老王', () => {
     bars.push(bar(20, 120, 114))
     expect(ids(bars)).toContain('break_ma5')
   })
+  it('跌破 10 日線（一條線）：連續站上之後首次收破', () => {
+    const bars = Array.from({ length: 20 }, (_, i) => bar(i, 100 + i, 101 + i))
+    bars.push(bar(20, 120, 108))
+    expect(ids(bars)).toContain('break_ma10')
+  })
+  it('缺口以收盤價為準：盤中跌破缺口下緣但收回，不算回補', () => {
+    const bars = Array.from({ length: 25 }, (_, i) => bar(i, 100, 100))
+    bars.push(bar(25, 103, 104, 104.5, 102.5))
+    bars.push(bar(26, 103, 103, 103.2, 99.5))
+    expect(ids(bars)).not.toContain('gap_fill_up')
+  })
+  it('四海遊龍／四面楚歌：一次站上（跌破）四條均線的第一天', () => {
+    const up = Array.from({ length: 70 }, (_, i) => bar(i, 100, 100))
+    up.push(bar(70, 100, 104, 104.2, 99.8, 5000))
+    expect(ids(up)).toContain('si_hai')
+    const dn = Array.from({ length: 70 }, (_, i) => bar(i, 100, 100))
+    dn.push(bar(70, 100, 101), bar(71, 101, 96, 101.2, 95.8, 5000))
+    expect(ids(dn)).toContain('si_mian')
+    expect(ids(dn)).toContain('san_sheng')
+  })
+  it('KD：低檔黃金交叉（下跌後止跌反彈）', () => {
+    const bars: Bar[] = []
+    for (let i = 0; i < 30; i++) bars.push(bar(i, 130 - i * 2, 129 - i * 2))
+    for (let i = 30; i < 40; i++) bars.push(bar(i, 70 + (i - 30) * 1.5, 71.5 + (i - 30) * 1.5))
+    expect(analyze(bars).signals.some((s) => s.id === 'kd_gold_low')).toBe(true)
+  })
   it('扣抵值：收盤高於 20 天前收盤，月線傾向上揚', () => {
     const bars = Array.from({ length: 30 }, (_, i) => bar(i, 100 + i, 101 + i))
     const d = analyze(bars).state.deduct[20]!

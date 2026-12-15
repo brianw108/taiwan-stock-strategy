@@ -31,6 +31,21 @@ export function rsi(c: number[], n: number): Num[] {
   return out
 }
 
+/** KD（預設 9,3,3；K、D 初值 50）。資料不足 n 根回傳 null */
+export function kd(h: number[], l: number[], c: number[], n = 9): { k: Num[]; d: Num[] } {
+  const k: Num[] = new Array(c.length).fill(null), d: Num[] = new Array(c.length).fill(null)
+  let pk = 50, pd = 50
+  for (let i = n - 1; i < c.length; i++) {
+    let hi = -Infinity, lo = Infinity
+    for (let j = i - n + 1; j <= i; j++) { if (h[j] > hi) hi = h[j]; if (l[j] < lo) lo = l[j] }
+    const rsv = hi > lo ? ((c[i] - lo) / (hi - lo)) * 100 : 50
+    pk = (2 / 3) * pk + rsv / 3
+    pd = (2 / 3) * pd + pk / 3
+    k[i] = pk; d[i] = pd
+  }
+  return { k, d }
+}
+
 export interface Pivot { i: number; price: number }
 
 /**
