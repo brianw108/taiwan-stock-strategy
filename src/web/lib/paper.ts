@@ -100,7 +100,8 @@ export function exitHint(p: Position, a: Analysis): ExitHint {
 /** 雲端與本機合併：同 id 取 updatedAt 較新的那筆 */
 export function merge(a: Book, b: Book): Book {
   const m = new Map<string, Position>()
-  for (const p of [...a.positions, ...b.positions]) {
+  const valid = (p: Position) => !!p && typeof p.id === 'string' && Array.isArray(p.fills) && typeof p.updatedAt === 'string'
+  for (const p of [...(a.positions ?? []), ...(b.positions ?? [])].filter(valid)) {
     const old = m.get(p.id)
     if (!old || old.updatedAt < p.updatedAt) m.set(p.id, p)
   }

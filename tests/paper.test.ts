@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { merge, stats, unrealized, type Position } from '../src/web/lib/paper'
+import { merge, stats, unrealized, type Book, type Position } from '../src/web/lib/paper'
 
 const pos = (over: Partial<Position> = {}): Position => ({
   id: 'a', market: 'us', code: 'AAPL', name: 'Apple', dir: 'long', signals: [], updatedAt: '2026-12-01T00:00:00Z',
@@ -31,5 +31,10 @@ describe('模擬交易', () => {
     const m = merge(a, b)
     expect(m.positions).toHaveLength(2)
     expect(m.positions.find((p) => p.id === 'a')!.note).toBe('新')
+  })
+  it('合併時略過格式不對的雲端資料', () => {
+    const ok = { positions: [{ id: 'x', market: 'tw', code: '2330', name: '', dir: 'long', signals: [], fills: [], updatedAt: '2026-01-01' }], updatedAt: '2026-01-01' } as Book
+    const bad = { positions: [{ id: 'y', code: '2317' }], updatedAt: '2026-01-02' } as unknown as Book
+    expect(merge(ok, bad).positions.map((p) => p.id)).toEqual(['x'])
   })
 })
