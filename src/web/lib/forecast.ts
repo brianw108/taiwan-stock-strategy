@@ -179,6 +179,17 @@ export interface Tune {
   spread?: boolean; buffer?: boolean
   /** 糾結表態放行；要 100 日線也順方向走（今天比 10 天前高／低），否則元晶 6/5、6/16 這種剛跌破的假表態會被軋 */
   tangle?: boolean
+  /** PPP 放寬方式（只在 trendRule='ppp' 時有用），見 RELAX_LABEL */
+  relax?: Relax
+}
+export type Relax = 'strict' | 'three' | 'partial' | 'mid' | 'slope' | 'recent'
+export const RELAX_LABEL: Record<Relax, string> = {
+  strict: '四線全排好（5>20>60>100）',
+  three: '三線排好（5>20>60，100 日線只看價位）',
+  partial: '三組相鄰均線至少兩組排好',
+  mid: '20>60 且 60 日線往同方向走',
+  slope: '60、100 日線都往同方向走（不看排列）',
+  recent: '最近 10 天內曾經排成 PPP',
 }
 export const SPREAD_MIN = 0.01, BUFFER_PCT = 0.01
 
@@ -198,6 +209,22 @@ export function dailyJournal(bars: Bar[], a: Analysis, dir: 'long' | 'short', en
     const ppp = m5 != null && m20 != null && m60 != null && m100 != null
       ? (m5 > m20 && m20 > m60 && m60 > m100 ? 'ppp' : m5 < m20 && m20 < m60 && m60 < m100 ? 'reverse' : null) : null
     const trend = m100 == null ? null : b.c > m100 ? 'up' : 'down'
+    /** 依 relax 判斷某天的均線排列是否算「順方向」；sg=1 多、-1 空 */
+    const aligned = (j: number, sg: number, mode: Relax): boolean => {
+      const v = (p: 5 | 10 | 20 | 60 | 100, d = 0) => a.ma[p]?.[j - d] ?? null
+      const x5 = v(5), x20 = v(20), x60 = v(60), x100 = v(100)
+      if (x5 == null || x20 == null || x60 == null || x100 == null) return false
+      const gt = (p: number, q: number) => sg * (p - q) > 0
+      const up = (p: 60 | 100) => { const o = v(p, 10); return o != null && gt(v(p)!, o) }
+      switch (mode) {
+        case 'three': return gt(x5, x20) && gt(x20, x60)
+        case 'partial': return [gt(x5, x20), gt(x20, x60), gt(x60, x100)].filter(Boolean).length >= 2
+        case 'mid': return gt(x20, x60) && up(60)
+        case 'slope': return up(60) && up(100)
+        case 'recent': for (let d = 0; d < 10 && j - d >= 0; d++) if (aligned(j - d, sg, 'strict')) return true; return false
+        default: return gt(x5, x20) && gt(x20, x60) && gt(x60, x100)
+      }
+    }
     /** 大方向擋下的理由（空字串＝放行） */
     const trendBlock = (sd: Side): string => {
       if (trendRule === 'none') return ''
@@ -207,7 +234,8 @@ export function dailyJournal(bars: Bar[], a: Analysis, dir: 'long' | 'short', en
       const m100p = a.ma[100]?.[i - 10] ?? null
       const slope100 = m100 != null && m100p != null && (sd === 'bull' ? m100 > m100p : m100 < m100p)
       const tangleOk = tune.tangle && lw.some((x) => x.id === (sd === 'bull' ? 'tangle_up' : 'tangle_down')) && slope100
-      if (trendRule === 'ppp' && !tangleOk && ppp !== (sd === 'bull' ? 'ppp' : 'reverse')) return `${sd === 'bull' ? '還沒排成 PPP' : '還沒排成逆PPP'}（目前${ppp === 'ppp' ? 'PPP' : ppp === 'reverse' ? '逆PPP' : '均線糾結'}）`
+      const relax = tune.relax ?? 'strict'
+      if (trendRule === 'ppp' && !tangleOk && !aligned(i, sd === 'bull' ? 1 : -1, relax)) return `${sd === 'bull' ? '還沒排成 PPP' : '還沒排成逆PPP'}（目前${ppp === 'ppp' ? 'PPP' : ppp === 'reverse' ? '逆PPP' : '均線糾結'}${relax !== 'strict' ? `；放寬條件「${RELAX_LABEL[relax]}」也不符合` : ''}）`
       if (tune.spread && m5 != null && m20 != null && m10 != null) {
         const sp = (m5 / m20 - 1) * (sd === 'bull' ? 1 : -1)
         const m10p = a.ma[10][i - 1]
