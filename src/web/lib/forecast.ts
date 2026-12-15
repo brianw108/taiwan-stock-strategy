@@ -182,7 +182,7 @@ export interface Tune {
   /** PPP 放寬方式（只在 trendRule='ppp' 時有用），見 RELAX_LABEL */
   relax?: Relax
 }
-export type Relax = 'strict' | 'three' | 'partial' | 'mid' | 'slope' | 'recent'
+export type Relax = 'strict' | 'three' | 'partial' | 'mid' | 'slope' | 'recent' | 'combo'
 export const RELAX_LABEL: Record<Relax, string> = {
   strict: '四線全排好（5>20>60>100）',
   three: '三線排好（5>20>60，100 日線只看價位）',
@@ -190,6 +190,7 @@ export const RELAX_LABEL: Record<Relax, string> = {
   mid: '20>60 且 60 日線往同方向走',
   slope: '60、100 日線都往同方向走（不看排列）',
   recent: '最近 10 天內曾經排成 PPP',
+  combo: '四線全排好，或 60、100 日線順向且 20>60',
 }
 export const SPREAD_MIN = 0.01, BUFFER_PCT = 0.01
 
@@ -221,6 +222,7 @@ export function dailyJournal(bars: Bar[], a: Analysis, dir: 'long' | 'short', en
         case 'partial': return [gt(x5, x20), gt(x20, x60), gt(x60, x100)].filter(Boolean).length >= 2
         case 'mid': return gt(x20, x60) && up(60)
         case 'slope': return up(60) && up(100)
+        case 'combo': return aligned(j, sg, 'strict') || (gt(x20, x60) && up(60) && up(100))
         case 'recent': for (let d = 0; d < 10 && j - d >= 0; d++) if (aligned(j - d, sg, 'strict')) return true; return false
         default: return gt(x5, x20) && gt(x20, x60) && gt(x60, x100)
       }
