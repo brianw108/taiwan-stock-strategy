@@ -185,6 +185,8 @@ export interface Tune {
   reentry?: boolean
   /** 全出用哪條線（依股性）：5（短線股，跌破 5 日線全出、不分批）、10（預設，老王一條線，賣一半看 5 日線）、20（月線全出，賣一半看 10 日線） */
   exitMa?: 5 | 10 | 20
+  /** 不分批：跌破出場線才一次全出，不先賣一半 */
+  single?: boolean
   /** 出清後冷卻幾個交易日不進新單（0＝不冷卻），用來降低進出頻率 */
   cooldown?: number
   /** 訊號出場：持多時出現跌破前低／跌破大量 K 低點／向下跳空缺口就全出（空單鏡像：突破前高／突破大量 K 高點／向上跳空缺口） */
@@ -218,7 +220,7 @@ export function dailyJournal(bars: Bar[], a: Analysis, dir: 'long' | 'short', en
   const out: JournalDay[] = []
   for (let i = k; i < bars.length; i++) {
     const b = bars[i], m5 = a.ma[5][i], m10 = a.ma[10][i]
-    const fullP = tune.exitMa ?? 10, halfP = fullP === 20 ? 10 : fullP === 10 ? 5 : null, mF = a.ma[fullP]?.[i] ?? null, mH = halfP ? a.ma[halfP]?.[i] ?? null : null
+    const fullP = tune.exitMa ?? 10, halfP = tune.single ? null : fullP === 20 ? 10 : fullP === 10 ? 5 : null, mF = a.ma[fullP]?.[i] ?? null, mH = halfP ? a.ma[halfP]?.[i] ?? null : null
     const m20 = a.ma[20]?.[i] ?? null, m60 = a.ma[60]?.[i] ?? null, m100 = a.ma[100]?.[i] ?? null
     const ppp = m5 != null && m20 != null && m60 != null && m100 != null
       ? (m5 > m20 && m20 > m60 && m60 > m100 ? 'ppp' : m5 < m20 && m20 < m60 && m60 < m100 ? 'reverse' : null) : null
