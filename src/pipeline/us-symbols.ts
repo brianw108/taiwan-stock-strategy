@@ -17,6 +17,28 @@ export const US_SYMBOLS: [symbol: string, name: string][] = [
   ['SPY', 'S&P 500 ETF'], ['QQQ', 'Nasdaq 100 ETF'], ['SOXX', '半導體 ETF'], ['IWM', 'Russell 2000 ETF'], ['DIA', '道瓊 ETF'],
   ['TLT', '美債 20 年 ETF'], ['GLD', '黃金 ETF'], ['SMH', 'VanEck 半導體 ETF'],
   ['SPCX', 'SpaceX'],
+  // Nasdaq 100 成分股（依 2025–2026 年成分整理，指數每年 12 月調整，需定期核對）
+  ['GOOG', 'Alphabet C'], ['TMUS', 'T-Mobile'], ['LIN', 'Linde'], ['ISRG', 'Intuitive Surgical'],
+  ['INTU', 'Intuit'], ['AMGN', 'Amgen'], ['BKNG', 'Booking'], ['HON', 'Honeywell'], ['CMCSA', 'Comcast'],
+  ['VRTX', 'Vertex'], ['ADP', 'ADP'], ['GILD', 'Gilead'], ['MELI', 'MercadoLibre'],
+  ['ADI', 'Analog Devices'], ['PDD', 'PDD'], ['APP', 'AppLovin'], ['MSTR', 'MicroStrategy'], ['CTAS', 'Cintas'],
+  ['CDNS', 'Cadence'], ['SNPS', 'Synopsys'], ['MDLZ', 'Mondelez'], ['REGN', 'Regeneron'], ['FTNT', 'Fortinet'],
+  ['ORLY', "O'Reilly"], ['MAR', 'Marriott'], ['CSX', 'CSX'], ['DASH', 'DoorDash'], ['ADSK', 'Autodesk'],
+  ['PCAR', 'PACCAR'], ['ROP', 'Roper'], ['CPRT', 'Copart'], ['NXPI', 'NXP'], ['CHTR', 'Charter'],
+  ['MNST', 'Monster'], ['PAYX', 'Paychex'], ['AEP', 'AEP'], ['ROST', 'Ross Stores'], ['WDAY', 'Workday'],
+  ['FAST', 'Fastenal'], ['KDP', 'Keurig Dr Pepper'], ['ODFL', 'Old Dominion'], ['BKR', 'Baker Hughes'],
+  ['EXC', 'Exelon'], ['VRSK', 'Verisk'], ['CTSH', 'Cognizant'], ['XEL', 'Xcel Energy'], ['KHC', 'Kraft Heinz'],
+  ['TEAM', 'Atlassian'], ['DDOG', 'Datadog'], ['TTWO', 'Take-Two'], ['IDXX', 'IDEXX'], ['ZS', 'Zscaler'],
+  ['CCEP', 'Coca-Cola Europacific'], ['AXON', 'Axon'], ['LULU', 'Lululemon'], ['GEHC', 'GE HealthCare'], ['CSGP', 'CoStar'],
+  ['DXCM', 'DexCom'], ['TTD', 'Trade Desk'], ['FANG', 'Diamondback'], ['ON', 'ON Semi'],
+  ['MCHP', 'Microchip'], ['CDW', 'CDW'], ['BIIB', 'Biogen'], ['GFS', 'GlobalFoundries'],
+  ['MDB', 'MongoDB'], ['AZN', 'AstraZeneca'],
+  ['TRI', 'Thomson Reuters'],
+  // 費城半導體（SOX）成分股
+  ['TER', 'Teradyne'], ['ENTG', 'Entegris'], ['MPWR', 'Monolithic Power'], ['SWKS', 'Skyworks'],
+  ['COHR', 'Coherent'], ['ONTO', 'Onto Innovation'], ['MKSI', 'MKS'], ['LSCC', 'Lattice'], ['STM', 'STMicro'],
+  ['UMC', '聯電 ADR'], ['ASX', '日月光 ADR'], ['ALAB', 'Astera Labs'], ['CRDO', 'Credo'], ['AMKR', 'Amkor'],
+  ['RMBS', 'Rambus'], ['TSEM', 'Tower Semi'], ['NVMI', 'Nova'], ['WOLF', 'Wolfspeed'],
 ]
 
 /** 大盤指數（走 Yahoo）。key 是前端用的代號。 */
