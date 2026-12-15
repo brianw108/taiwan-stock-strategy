@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { analyze, DEF, DEFAULT_PARAMS, SOURCE_NAME, toBars, type Analysis, type Bar, type MaPeriod, type Params, type Source } from '../../engine'
 import { Chart, MA_COLOR } from '../components/Chart'
-import { Loading, ScoreBar } from '../components/bits'
+import { Loading, ScoreBar, ScoreRing } from '../components/bits'
 import { dirClass, fmt, loadStock, pct, type Market } from '../lib/data'
 import { useAsync, useStored } from '../lib/store'
 
@@ -77,8 +77,9 @@ export function Stock({ market, code }: { market: Market | 'index'; code: string
       <section className="card">
         <div className="card-h">
           <h2>多空分數{a.score.strike && <span className={`badge strike ${a.score.strike}`}>正中直球・{a.score.strike === 'bull' ? '做多' : '做空'}</span>}</h2>
-          <ScoreBar bull={a.score.bull} bear={a.score.bear} />
+          <ScoreRing bull={a.score.bull} bear={a.score.bear} />
         </div>
+        <ScoreBar bull={a.score.bull} bear={a.score.bear} />
         <div className="reasons">
           <ul><li className="up"><b>多方理由</b></li>{a.score.bullReasons.map((r) => <li key={r}>{r}</li>)}{!a.score.bullReasons.length && <li className="muted">目前沒有</li>}</ul>
           <ul><li className="down"><b>空方理由</b></li>{a.score.bearReasons.map((r) => <li key={r}>{r}</li>)}{!a.score.bearReasons.length && <li className="muted">目前沒有</li>}</ul>

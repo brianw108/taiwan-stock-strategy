@@ -78,6 +78,8 @@ select:focus, input:focus { border-color: #fff; }
 .badge.src-aiba::before { background: var(--aiba); } .badge.src-laowang::before { background: var(--laowang); }
 .badge.ghost { background: none; border-color: currentColor; }
 .badge.strike { font-weight: 700; } .badge.strike.bull { background: var(--up); color: #fff; } .badge.strike.bear { background: var(--down); color: #000; }
+.ring { position: relative; flex: none; } .ring > div { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; } .ring b { font-size: 32px; font-weight: 800; letter-spacing: -1px; line-height: 1; } .ring small { color: var(--muted); font-size: 12px; font-weight: 600; margin-top: 2px; }
+.card > .scorebar { margin-top: 12px; }
 .scorebar { display: grid; grid-template-columns: 26px 1fr 1fr 26px; align-items: center; gap: 4px; font-size: 12px; min-width: 170px; }
 .scorebar div { height: 6px; background: var(--panel2); border-radius: 3px; overflow: hidden; display: flex; justify-content: flex-end; } .scorebar div.r { justify-content: flex-start; }
 .scorebar span { display: block; height: 100%; } .scorebar .b { background: var(--up); } .scorebar .s { background: var(--down); }

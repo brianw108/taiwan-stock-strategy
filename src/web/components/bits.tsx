@@ -34,6 +34,25 @@ export function ScoreBar({ bull, bear }: { bull: number; bear: number }) {
   )
 }
 
+/** 綜合評分圓環：50 為中性；> 50 偏多（橘紅）、< 50 偏空（綠）。由多空分數換算，僅是規則加總，不是預測 */
+export function ScoreRing({ bull, bear, size = 112 }: { bull: number; bear: number; size?: number }) {
+  const score = Math.max(0, Math.min(100, Math.round(50 + (bull - bear) / 2)))
+  const tone = score >= 58 ? 'up' : score <= 42 ? 'down' : 'flat'
+  const label = tone === 'up' ? '偏多' : tone === 'down' ? '偏空' : '中性'
+  const r = size / 2 - 8, c = 2 * Math.PI * r
+  const color = tone === 'up' ? 'var(--up)' : tone === 'down' ? 'var(--down)' : 'var(--muted)'
+  return (
+    <div className="ring" style={{ width: size, height: size }} title={`多方 ${bull}｜空方 ${bear}；綜合 = 50 + (多 − 空) ÷ 2`}>
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--panel2)" strokeWidth="8" />
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={color} strokeWidth="8" strokeLinecap="round"
+          strokeDasharray={`${(score / 100) * c} ${c}`} transform={`rotate(-90 ${size / 2} ${size / 2})`} />
+      </svg>
+      <div><b style={{ color }}>{score}</b><small>{label}</small></div>
+    </div>
+  )
+}
+
 export const sideName = (s: Side) => (s === 'bull' ? '多' : '空')
 
 export function Loading({ error }: { error?: string | null }) {
