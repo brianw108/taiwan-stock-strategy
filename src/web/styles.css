@@ -147,6 +147,7 @@ input[type=range] { accent-color: var(--accent); }
 .hr-banner { font-size: 22px; font-weight: 900; letter-spacing: 1px; background: linear-gradient(90deg, #ffd000, #ff5000); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .hr-bear .hr-banner { background-image: linear-gradient(90deg, #b6ff7a, #00c805); }
 .hr-banner small { font-size: 12px; font-weight: 600; letter-spacing: 0; color: var(--muted); -webkit-text-fill-color: var(--muted); margin-left: 6px; }
+.aligned-tag { font-size: 14px; font-weight: 800; color: #ffd166; } .aligned-tag small { font-weight: 500; color: var(--muted); margin-left: 6px; }
 .hr-count { font-size: 18px; font-weight: 800; color: #ffb020; margin: 0; }
 @keyframes hr-glow { 50% { box-shadow: 0 0 0 2px #ffd000, 0 0 44px rgba(255,180,0,.55); } }
 @media (prefers-reduced-motion: reduce) { .alert-row.homerun { animation: none; } }

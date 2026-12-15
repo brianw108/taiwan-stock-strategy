@@ -18,12 +18,12 @@ const STATE = process.env.NOTIFIED_FILE ?? 'market-data/notified.json'
 const ymd = (d: string) => `${d.slice(4, 6)}/${d.slice(6, 8)}`
 const names = (ids: string[]) => ids.map((id) => DEF[id]?.name ?? id).join('、')
 const line = (x: AlertItem) =>
-  `${x.tier === 'homerun' ? '⚾💥 全壘打 ' : '・'}${x.code} ${x.name} ${x.c}（${x.pct > 0 ? '+' : ''}${x.pct}%）\n   老王：${names(x.ids)}${x.aiba.length ? `\n   相場：${names(x.aiba)}` : ''}`
+  `${x.tier === 'homerun' ? '⚾💥 全壘打 ' : x.tier === 'aligned' ? '◎ ' : '・'}${x.code} ${x.name} ${x.c}（${x.pct > 0 ? '+' : ''}${x.pct}%）\n   ${names(x.ids)}`
 
 export function message(label: string, s: NonNullable<Side>): string {
   const part = (title: string, list: AlertItem[]) =>
     list.length ? `【${title}】${list.length} 檔${list.some((x) => x.tier === 'homerun') ? `（全壘打 ${list.filter((x) => x.tier === 'homerun').length}）` : ''}${list.length > TOP ? `，列前 ${TOP}` : ''}\n${list.slice(0, TOP).map(line).join('\n')}` : `【${title}】今天沒有`
-  return [`📈 ${label} ${ymd(s.date)} 收盤進場訊號`, part('做多', s.long), part('做空', s.short), `⚾💥 全壘打＝老王＋相場式同方向都觸發\n${SITE}`].join('\n\n')
+  return [`📈 ${label} ${ymd(s.date)} 收盤進場訊號`, part('做多', s.long), part('做空', s.short), `⚾💥 全壘打＝老王進場＋相場式 100 日線同側且 PPP 排列\n◎ 大方向同向＝只有 100 日線同側\n${SITE}`].join('\n\n')
 }
 
 async function push(text: string) {

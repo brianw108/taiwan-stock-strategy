@@ -106,9 +106,18 @@ describe('進場標的', () => {
     const c = entryCandidates(analyze(bars))
     const bull = c.find((x) => x.side === 'bull')!
     expect(bull.ids).toContain('tangle_up')
-    expect(bull.aiba).toContain('kahanshin')
-    expect(bull.tier).toBe('homerun')
-    expect(c.some((x) => x.side === 'bear')).toBe(false)
+    expect(bull.ids.every((id) => !id.startsWith('kahanshin'))).toBe(true)
+    expect(bull.tier).toBe('laowang') // 資料不足 100 日，沒有大方向
+  })
+  it('分級：100 日線同側＋PPP＝全壘打；只有 100 日線＝大方向同向', () => {
+    const bars = Array.from({ length: 70 }, (_, i) => bar(i, 100, 100))
+    bars.push(bar(70, 100, 104, 104.2, 99.8, 5000))
+    const a = analyze(bars)
+    const tier = (above100: boolean | null, ppp: string | null) =>
+      entryCandidates({ ...a, state: { ...a.state, above100, ppp } as typeof a.state }).find((x) => x.side === 'bull')?.tier
+    expect(tier(true, 'ppp')).toBe('homerun')
+    expect(tier(true, null)).toBe('aligned')
+    expect(tier(false, 'ppp')).toBe('laowang')
   })
   it('沒有訊號或資料不足時回傳空陣列', () => {
     expect(entryCandidates(analyze([]))).toEqual([])

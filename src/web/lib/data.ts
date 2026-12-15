@@ -37,7 +37,7 @@ function get<T>(path: string): Promise<T> {
 
 export interface AlertItem {
   code: string; name: string; mkt: string; c: number; pct: number; vol: number
-  side: 'bull' | 'bear'; tier: 'homerun' | 'laowang'; ids: string[]; aiba: string[]; score: number; strike: boolean
+  side: 'bull' | 'bear'; tier: 'homerun' | 'aligned' | 'laowang'; ids: string[]; score: number
   ma5: number | null; ma10: number | null
 }
 export type AlertSide = { date: string; long: AlertItem[]; short: AlertItem[] } | null

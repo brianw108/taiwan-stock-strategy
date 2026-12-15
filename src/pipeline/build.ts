@@ -7,7 +7,7 @@
  */
 import { existsSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
-import { analyze, DEF, entryCandidates, toBars, type RawBar, type Side } from '../engine'
+import { analyze, DEF, entryCandidates, TIER_RANK, toBars, type RawBar, type Side, type Tier } from '../engine'
 import { DATA_DIR, OUT_DIR, readJson, round, writeJson } from './util'
 import type { DailyRow } from './fetch-tw'
 import { INDEXES, US_SYMBOLS } from './us-symbols'
@@ -30,7 +30,7 @@ export interface ScanRow {
 
 export interface AlertItem {
   code: string; name: string; mkt: string; c: number; pct: number; vol: number
-  side: Side; tier: 'homerun' | 'laowang'; ids: string[]; aiba: string[]; score: number; strike: boolean
+  side: Side; tier: Tier; ids: string[]; score: number
   /** 出場參考：5 日線（賣一半）、10 日線（全出） */
   ma5: number | null; ma10: number | null
 }
@@ -141,7 +141,7 @@ function buildIndex() {
 const tw = buildTw()
 const us = buildUs()
 const index = buildIndex()
-const rank = (x: AlertItem[]) => x.sort((p, q) => Number(q.tier === 'homerun') - Number(p.tier === 'homerun') || Number(q.strike) - Number(p.strike) || q.score - p.score)
+const rank = (x: AlertItem[]) => x.sort((p, q) => TIER_RANK[q.tier] - TIER_RANK[p.tier] || q.score - p.score)
 writeJson(join(OUT_DIR, 'alerts.json'), {
   tw: tw ? { date: tw.date, long: rank(alerts.tw.filter((x) => x.side === 'bull')), short: rank(alerts.tw.filter((x) => x.side === 'bear')) } : null,
   us: us ? { date: us.date, long: rank(alerts.us.filter((x) => x.side === 'bull')), short: rank(alerts.us.filter((x) => x.side === 'bear')) } : null,

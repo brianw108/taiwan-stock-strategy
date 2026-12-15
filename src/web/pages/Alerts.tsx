@@ -24,7 +24,7 @@ export function Alerts() {
           <button className={side === 'short' ? 'on down' : ''} onClick={() => setSide('short')}>做空 {m?.short.length ?? 0}</button>
         </div>
       </div>
-      <p className="muted hint">主要看老王：今天觸發老王的進場訊號，該方向分數 ≥ {ALERT_MIN}、反方向 &lt; {ALERT_MAX_OPPOSITE}{market === 'tw' ? '、20 日均量 ≥ 500 張' : ''}。相場式同方向也觸發（今天或昨天）＝全壘打，排最前。只是規則篩選，不是投資建議。</p>
+      <p className="muted hint">主要看老王：今天觸發老王的進場訊號，該方向分數 ≥ {ALERT_MIN}、反方向 &lt; {ALERT_MAX_OPPOSITE}{market === 'tw' ? '、20 日均量 ≥ 500 張' : ''}。相場式只看大方向：100 日線同側且 PPP／逆PPP 排列＝全壘打，排最前；只有 100 日線同側＝大方向同向。只是規則篩選，不是投資建議。</p>
       {list.some((x) => x.tier === 'homerun') && <p className="hr-count">⚾ 今天有 {list.filter((x) => x.tier === 'homerun').length} 支全壘打</p>}
       {!list.length ? <div className="empty muted">今天沒有符合條件的{side === 'long' ? '做多' : '做空'}標的。</div> : (
         <div className="list">
@@ -38,17 +38,18 @@ export function Alerts() {
 function AlertRow({ x, market, date, side, open, onToggle }: { x: AlertItem; market: Market; date: string; side: 'long' | 'short'; open: boolean; onToggle: () => void }) {
   return (
     <div className={`alert-row ${x.tier === 'homerun' ? `homerun hr-${x.side}` : ''}`}>
-      {x.tier === 'homerun' && <div className="hr-banner">⚾ 全壘打 <small>老王 ＋ 相場式 同方向</small></div>}
+      {x.tier === 'homerun' && <div className="hr-banner">⚾ 全壘打 <small>老王進場 ＋ 100 日線{x.side === 'bull' ? '之上' : '之下'} ＋ {x.side === 'bull' ? 'PPP' : '逆PPP'}</small></div>}
+      {x.tier === 'aligned' && <div className="aligned-tag">◎ 大方向同向 <small>100 日線{x.side === 'bull' ? '之上' : '之下'}，尚未排成 {x.side === 'bull' ? 'PPP' : '逆PPP'}</small></div>}
       <a className="alert-main" href={`#/s/${market}/${x.code}`}>
         <div className="row-id"><b>{x.name}</b><span className="muted">{x.code}・{x.mkt}・分數 {x.score}</span></div>
         <div className={`row-px ${dirClass(x.pct)}`}><b>{fmt(x.c)}</b><span>{pct(x.pct)}</span></div>
       </a>
-      <div className="row-tags">{x.ids.map((id) => <SigBadge key={id} id={id} />)}{x.aiba.map((id) => <SigBadge key={id} id={id} />)}</div>
+      <div className="row-tags">{x.ids.map((id) => <SigBadge key={id} id={id} />)}</div>
       <div className="alert-foot">
         <span className="muted">出場參考：5 日線 {fmt(x.ma5)}（減半）・10 日線 {fmt(x.ma10)}（全出）</span>
         {!open && <button className={`act ghost ${side === 'long' ? 'up' : 'down'}`} onClick={onToggle}>模擬{side === 'long' ? '做多' : '放空'}</button>}
       </div>
-      {open && <EntryForm market={market} code={x.code} name={x.name} dir={side} price={x.c} date={date} signals={[...x.ids, ...x.aiba]} onDone={onToggle} />}
+      {open && <EntryForm market={market} code={x.code} name={x.name} dir={side} price={x.c} date={date} signals={x.ids} onDone={onToggle} />}
     </div>
   )
 }
