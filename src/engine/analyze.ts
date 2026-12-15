@@ -287,7 +287,7 @@ function lastRed<T extends { red: boolean }>(a: T[]): T | undefined {
   return undefined
 }
 
-/** 多空分數（0–100）：大方向 + 均線排列 + 近期觸發訊號，並把每一分的理由列出來 */
+/** 多空分數（0–100）：大方向（100 日線、PPP、季線、5 日線）+ 近 5 天老王訊號，並把每一分的理由列出來 */
 function score(signals: Signal[], s: State, L: number, recent: number): Score {
   const res = { bull: 0, bear: 0, bullReasons: [] as string[], bearReasons: [] as string[] }
   const put = (side: Side, pts: number, why: string) => {
@@ -310,8 +310,10 @@ function score(signals: Signal[], s: State, L: number, recent: number): Score {
     const age = L - sig.i
     if (age < 0 || age >= recent) continue
     const def = DEF[sig.id]
-    put(sig.side, def.w * 9 * (decay[age] ?? 0.2), `${def.name}${age ? `（${age} 天前）` : '（今天）'}`)
     if (def.source === 'aiba' && def.kind === 'entry' && age <= 1) aibaEntry[sig.side] = true
+    // 訊號分只算老王；相場式只看大方向（100 日線、PPP），它的進場訊號只在個股頁顯示
+    if (def.source !== 'laowang') continue
+    put(sig.side, def.w * 9 * (decay[age] ?? 0.2), `${def.name}${age ? `（${age} 天前）` : '（今天）'}`)
   }
   const bull = Math.min(100, Math.round(res.bull)), bear = Math.min(100, Math.round(res.bear))
   let strike: Side | null = null
