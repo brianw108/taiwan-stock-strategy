@@ -16,6 +16,7 @@ export const US_SYMBOLS: [symbol: string, name: string][] = [
   ['CSCO', 'Cisco'], ['ANET', 'Arista'], ['VRT', 'Vertiv'], ['CEG', 'Constellation Energy'], ['T', 'AT&T'],
   ['SPY', 'S&P 500 ETF'], ['QQQ', 'Nasdaq 100 ETF'], ['SOXX', '半導體 ETF'], ['IWM', 'Russell 2000 ETF'], ['DIA', '道瓊 ETF'],
   ['TLT', '美債 20 年 ETF'], ['GLD', '黃金 ETF'], ['SMH', 'VanEck 半導體 ETF'],
+  ['SPCX', 'SpaceX'],
 ]
 
 /** 大盤指數（走 Yahoo）。key 是前端用的代號。 */
