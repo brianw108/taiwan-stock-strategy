@@ -74,3 +74,19 @@ describe('多空搭配', () => {
     expect(j[j.length - 1].ruleQty).toBe(0)
   })
 })
+
+describe('dailyJournal 出場緩衝', () => {
+  it('只小幅越過 10 日線一天不出場，連續兩天才出', async () => {
+    const { dailyJournal } = await import('../src/web/lib/forecast')
+    const cs = [...Array(15).fill(100), 99.7, 99.6, 99.5]
+    const b = cs.map((c, i) => ({ t: `2026-01-${String(i + 1).padStart(2, '0')}`, o: c, h: c, l: c, c, v: 1 }))
+    const flat = b.map(() => 100)
+    const a: any = { ma: { 5: flat, 10: flat }, signals: [] }
+    const free = () => 0
+    const plain = dailyJournal(b as any, a, 'long', '20260115', 100, 10, free)
+    const buf = dailyJournal(b as any, a, 'long', '20260115', 100, 10, free, () => false, 'none', { buffer: true })
+    expect(plain[1].ruleQty).toBe(0)
+    expect(buf[1].ruleQty).toBeGreaterThan(0)
+    expect(buf[2].ruleQty).toBe(0)
+  })
+})

@@ -169,8 +169,17 @@ const LW_NOTE: Record<string, string> = {
 export type TrendRule = 'none' | 'ma100' | 'ppp'
 export const TREND_LABEL: Record<TrendRule, string> = { none: '不看大方向', ma100: '順 100 日線', ppp: '順 100 日線＋PPP' }
 
+/**
+ * 調整選項（2026-12 金寶復盤後加入）：
+ *   spread ＝盤整濾網：進場時 5 日線與 20 日線要順方向拉開 ≥ 1%，且 10 日線順方向彎（不在均線貼在一起的窄幅盤整進場）
+ *   buffer ＝10 日線出場緩衝：收盤越過 10 日線超過 1%，或連續兩天越過，才全出／全部回補
+ *   tangle ＝糾結表態放行：「四線糾結長紅突破／長黑跌破」＋順 100 日線，不必等 PPP 排好
+ */
+export interface Tune { spread?: boolean; buffer?: boolean; tangle?: boolean }
+export const SPREAD_MIN = 0.01, BUFFER_PCT = 0.01
+
 export function dailyJournal(bars: Bar[], a: Analysis, dir: 'long' | 'short', entryDate: string, entryPrice: number, qty: number, cost: CostFn,
-  canEnter: EnterCheck = () => false, trendRule: TrendRule = 'none'): JournalDay[] {
+  canEnter: EnterCheck = () => false, trendRule: TrendRule = 'none', tune: Tune = {}): JournalDay[] {
   const t0 = entryDate.length === 8 ? `${entryDate.slice(0, 4)}-${entryDate.slice(4, 6)}-${entryDate.slice(6)}` : entryDate
   const k = bars.findIndex((b) => b.t >= t0)
   if (k < 0) return []
@@ -190,7 +199,14 @@ export function dailyJournal(bars: Bar[], a: Analysis, dir: 'long' | 'short', en
       if (trendRule === 'none') return ''
       const want = sd === 'bull' ? 'up' : 'down'
       if (trend !== want) return `收在 100 日線 ${m100 != null ? m100.toFixed(2) : '—'} ${trend === 'up' ? '之上（做多趨勢）' : '之下（做空趨勢）'}，不做逆勢${sd === 'bull' ? '多單' : '空單'}`
-      if (trendRule === 'ppp' && ppp !== (sd === 'bull' ? 'ppp' : 'reverse')) return `${sd === 'bull' ? '還沒排成 PPP' : '還沒排成逆PPP'}（目前${ppp === 'ppp' ? 'PPP' : ppp === 'reverse' ? '逆PPP' : '均線糾結'}）`
+      const tangleOk = tune.tangle && lw.some((x) => x.id === (sd === 'bull' ? 'tangle_up' : 'tangle_down'))
+      if (trendRule === 'ppp' && !tangleOk && ppp !== (sd === 'bull' ? 'ppp' : 'reverse')) return `${sd === 'bull' ? '還沒排成 PPP' : '還沒排成逆PPP'}（目前${ppp === 'ppp' ? 'PPP' : ppp === 'reverse' ? '逆PPP' : '均線糾結'}）`
+      if (tune.spread && m5 != null && m20 != null && m10 != null) {
+        const sp = (m5 / m20 - 1) * (sd === 'bull' ? 1 : -1)
+        const m10p = a.ma[10][i - 1]
+        const slopeOk = m10p != null && (sd === 'bull' ? m10 > m10p : m10 < m10p)
+        if (sp < SPREAD_MIN || !slopeOk) return `均線太貼近、像盤整（5 日線與 20 日線差 ${(sp * 100).toFixed(1)}%，需 ≥ ${SPREAD_MIN * 100}%${slopeOk ? '' : `；10 日線沒有往${sd === 'bull' ? '上' : '下'}彎`}）`
+      }
       return ''
     }
     const lw = a.signals.filter((s) => s.i === i && DEF[s.id]?.source === 'laowang')
@@ -202,7 +218,10 @@ export function dailyJournal(bars: Bar[], a: Analysis, dir: 'long' | 'short', en
     const acts: string[] = []
     const exit = (q: number) => { realized += pos * (b.c - avg) * q - cost(pos > 0 ? 'sell' : 'buy', b.c * q); held -= q; if (!held) pos = 0 }
     if (i === k) acts.push(`${dir === 'long' ? '買進' : '放空'} ${entryPrice}（你的進場）`)
-    else if (pos !== 0 && m10 != null && (pos > 0 ? b.c < m10 : b.c > m10)) {
+    else if (pos !== 0 && m10 != null && (pos > 0 ? b.c < m10 : b.c > m10) && (!tune.buffer || (pos > 0 ? b.c < m10 * (1 - BUFFER_PCT) : b.c > m10 * (1 + BUFFER_PCT)) || (() => {
+      const pc = bars[i - 1]?.c, pm = a.ma[10][i - 1]
+      return pc != null && pm != null && (pos > 0 ? pc < pm : pc > pm)
+    })())) {
       const extra = notes(pos > 0 ? 'bear' : 'bull')
       acts.push(pos > 0
         ? `多單全出：收盤 ${b.c} 跌破 10 日線 ${p2(m10)}（老王「一條線」：跌破就出、站回再買）${extra.length ? `；同時 ${extra.join('；')}` : ''}`
