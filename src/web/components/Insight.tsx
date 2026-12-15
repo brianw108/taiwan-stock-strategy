@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react'
 import { analyze, DEF, entryCandidates, type Analysis, type Bar } from '../../engine'
 import { fmt, ymd } from '../lib/data'
-import { dailyJournal, forwardStats, replay, scenarios, signalEvents, similar } from '../lib/forecast'
+import { dailyJournal, TREND_LABEL, type TrendRule, forwardStats, replay, scenarios, signalEvents, similar } from '../lib/forecast'
 import { cost, type Position } from '../lib/paper'
+import { useStored } from '../lib/store'
 
 const pc = (v: number | null) => (v == null ? '—' : `${v > 0 ? '+' : ''}${(v * 100).toFixed(1)}%`)
 const cls = (v: number | null) => (v == null ? '' : v > 0 ? 'up' : v < 0 ? 'down' : '')
@@ -11,6 +12,7 @@ const LV = { hold: '續抱', half: '減半', all: '全出' } as const
 /** 單一持股的歷史分析與模擬預測（規則結果，不是投資建議） */
 export function Insight({ p, bars, a, avg, qty }: { p: Position; bars: Bar[]; a: Analysis; avg: number; qty: number }) {
   const side = p.dir === 'long' ? 'bull' : 'bear'
+  const [trendRule, setTrendRule] = useStored<TrendRule>('trend-rule', 'none')
   const r = useMemo(() => {
     const ev = signalEvents(a, side, p.signals)
     const f0 = p.fills[0]
@@ -28,13 +30,13 @@ export function Insight({ p, bars, a, avg, qty }: { p: Position; bars: Bar[]; a:
         : `未達進場門檻：${sd === 'bull' ? '多方' : '空方'} ${mine}${mine < 40 ? '（需 ≥ 40）' : ''}、${sd === 'bull' ? '空方' : '多方'} ${opp}${opp >= 30 ? '（需 < 30）' : ''}`
       return { ok: false, why }
     }
-    const jr = f0 ? dailyJournal(bars, a, p.dir, f0.t, f0.price, f0.qty, (k, amt) => cost(p.market, p.code, k, amt), canEnter) : []
+    const jr = f0 ? dailyJournal(bars, a, p.dir, f0.t, f0.price, f0.qty, (k, amt) => cost(p.market, p.code, k, amt), canEnter, trendRule) : []
     return { jr, ev, fwd: forwardStats(bars, ev.idx, side), rp: replay(bars, a, ev.idx, side), sc: scenarios(bars, p.dir, avg, qty), sim: similar(bars) }
-  }, [a, bars, side, p.signals, p.dir, avg, qty])
+  }, [a, bars, side, p.signals, p.dir, avg, qty, trendRule])
   const kinds = p.signals.filter((id) => DEF[id]?.source === 'laowang').map((id) => DEF[id].name).join('、')
   return (
     <div className="insight">
-      <Journal jr={r.jr} dir={p.dir} market={p.market} code={p.code} />
+      <Journal jr={r.jr} market={p.market} code={p.code} trendRule={trendRule} setTrendRule={setTrendRule} />
       <section>
         <h3>① 訊號後走勢 <small className="muted">{r.ev.sameKind ? `同類訊號：${kinds}` : `所有老王${p.dir === 'long' ? '做多' : '做空'}進場訊號`}・共 {r.ev.idx.length} 次・{bars.length} 天資料</small></h3>
         {!r.ev.idx.length ? <p className="muted">這段資料裡沒有出現過，無法統計。</p> : (
@@ -76,7 +78,7 @@ export function Insight({ p, bars, a, avg, qty }: { p: Position; bars: Bar[]; a:
   )
 }
 
-function Journal({ jr, market, code }: { jr: ReturnType<typeof dailyJournal>; dir: 'long' | 'short'; market: string; code: string }) {
+function Journal({ jr, market, code, trendRule, setTrendRule }: { jr: ReturnType<typeof dailyJournal>; market: string; code: string; trendRule: TrendRule; setTrendRule: (t: TrendRule) => void }) {
   const [all, setAll] = useState(false)
   if (!jr.length) return <section><h3>每日操作復盤</h3><p className="muted">資料沒有涵蓋進場日，無法復盤。</p></section>
   const last = jr[jr.length - 1]
@@ -86,6 +88,9 @@ function Journal({ jr, market, code }: { jr: ReturnType<typeof dailyJournal>; di
   return (
     <section>
       <h3>每日操作復盤 <small className="muted">多空搭配：多單跌破 5 日線減半、跌破 10 日線全出；空單站上 5 日線回補一半、站上 10 日線全部回補；空手時當天列入「今日進場標的」就順勢做多（10 日線之上）或放空（10 日線之下）；已扣{market === 'tw' ? '手續費與證交稅' : '交易成本（美股以 0 計）'}</small></h3>
+      <div className="seg small">{(Object.keys(TREND_LABEL) as TrendRule[]).map((t) => (
+        <button key={t} className={trendRule === t ? 'on' : ''} onClick={() => setTrendRule(t)}>{TREND_LABEL[t]}</button>
+      ))}</div>
       <div className="ins-grid">
         <div className="ins-tile"><label>照規則操作</label><b className={cls(last.rulePnl)}>{money(last.rulePnl)}</b><small>{last.ruleQty > 0 ? `多單 ${last.ruleQty.toLocaleString()} 股` : last.ruleQty < 0 ? `空單 ${(-last.ruleQty).toLocaleString()} 股` : '目前空手'}</small></div>
         <div className="ins-tile"><label>一直抱著</label><b className={cls(last.holdPnl)}>{money(last.holdPnl)}</b><small>{jr.length} 個交易日</small></div>

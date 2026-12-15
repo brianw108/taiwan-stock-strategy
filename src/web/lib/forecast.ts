@@ -160,8 +160,17 @@ const LW_NOTE: Record<string, string> = {
  *                         列入做空且收在 10 日線之下 → 放空。數量都用原部位的股數、以收盤成交。
  * canEnter 由呼叫端用「當天以前」的資料判斷；成本依台股手續費、證交稅（放空賣出也課稅）。
  */
+/**
+ * 大方向過濾（相場式）：
+ *   none  ＝不看大方向
+ *   ma100 ＝做多只在收盤於 100 日線之上、放空只在之下
+ *   ppp   ＝做多要 100 日線之上且 PPP；放空要 100 日線之下且逆PPP
+ */
+export type TrendRule = 'none' | 'ma100' | 'ppp'
+export const TREND_LABEL: Record<TrendRule, string> = { none: '不看大方向', ma100: '順 100 日線', ppp: '順 100 日線＋PPP' }
+
 export function dailyJournal(bars: Bar[], a: Analysis, dir: 'long' | 'short', entryDate: string, entryPrice: number, qty: number, cost: CostFn,
-  canEnter: EnterCheck = () => false): JournalDay[] {
+  canEnter: EnterCheck = () => false, trendRule: TrendRule = 'none'): JournalDay[] {
   const t0 = entryDate.length === 8 ? `${entryDate.slice(0, 4)}-${entryDate.slice(4, 6)}-${entryDate.slice(6)}` : entryDate
   const k = bars.findIndex((b) => b.t >= t0)
   if (k < 0) return []
@@ -172,6 +181,18 @@ export function dailyJournal(bars: Bar[], a: Analysis, dir: 'long' | 'short', en
   const out: JournalDay[] = []
   for (let i = k; i < bars.length; i++) {
     const b = bars[i], m5 = a.ma[5][i], m10 = a.ma[10][i]
+    const m20 = a.ma[20]?.[i] ?? null, m60 = a.ma[60]?.[i] ?? null, m100 = a.ma[100]?.[i] ?? null
+    const ppp = m5 != null && m20 != null && m60 != null && m100 != null
+      ? (m5 > m20 && m20 > m60 && m60 > m100 ? 'ppp' : m5 < m20 && m20 < m60 && m60 < m100 ? 'reverse' : null) : null
+    const trend = m100 == null ? null : b.c > m100 ? 'up' : 'down'
+    /** 大方向擋下的理由（空字串＝放行） */
+    const trendBlock = (sd: Side): string => {
+      if (trendRule === 'none') return ''
+      const want = sd === 'bull' ? 'up' : 'down'
+      if (trend !== want) return `收在 100 日線 ${m100 != null ? m100.toFixed(2) : '—'} ${trend === 'up' ? '之上（做多趨勢）' : '之下（做空趨勢）'}，不做逆勢${sd === 'bull' ? '多單' : '空單'}`
+      if (trendRule === 'ppp' && ppp !== (sd === 'bull' ? 'ppp' : 'reverse')) return `${sd === 'bull' ? '還沒排成 PPP' : '還沒排成逆PPP'}（目前${ppp === 'ppp' ? 'PPP' : ppp === 'reverse' ? '逆PPP' : '均線糾結'}）`
+      return ''
+    }
     const lw = a.signals.filter((s) => s.i === i && DEF[s.id]?.source === 'laowang')
     const names = lw.map((s) => `${s.side === 'bull' ? '多' : '空'}・${DEF[s.id].name}`)
     const said = new Set<string>()
@@ -196,8 +217,11 @@ export function dailyJournal(bars: Bar[], a: Analysis, dir: 'long' | 'short', en
     if (i > k && pos === 0 && m10 != null) {
       const open = (sgn: number) => { pos = sgn; held = qty; avg = b.c; halved = false; realized -= cost(sgn > 0 ? 'buy' : 'sell', b.c * qty) }
       const up = b.c > m10 ? check('bull') : null, dn = b.c < m10 ? check('bear') : null
-      if (up?.ok) { open(1); acts.push(`做多 ${b.c}：列入今日做多標的（${up.why}），收在 10 日線 ${p2(m10)} 之上${notes('bull').length ? `；${notes('bull').join('；')}` : ''}`) }
-      else if (dn?.ok) { open(-1); acts.push(`放空 ${b.c}：列入今日做空標的（${dn.why}），收在 10 日線 ${p2(m10)} 之下${notes('bear').length ? `；${notes('bear').join('；')}` : ''}`) }
+      const blockUp = up?.ok ? trendBlock('bull') : '', blockDn = dn?.ok ? trendBlock('bear') : ''
+      if (blockUp) acts.push(`空手觀望：列入今日做多標的（${up!.why}），但${blockUp}`)
+      else if (blockDn) acts.push(`空手觀望：列入今日做空標的（${dn!.why}），但${blockDn}`)
+      else if (up?.ok) { open(1); acts.push(`做多 ${b.c}：列入今日做多標的（${up.why}），收在 10 日線 ${p2(m10)} 之上${trendRule !== 'none' ? `、100 日線之上${trendRule === 'ppp' ? '且 PPP' : ''}` : ''}${notes('bull').length ? `；${notes('bull').join('；')}` : ''}`) }
+      else if (dn?.ok) { open(-1); acts.push(`放空 ${b.c}：列入今日做空標的（${dn.why}），收在 10 日線 ${p2(m10)} 之下${trendRule !== 'none' ? `、100 日線之下${trendRule === 'ppp' ? '且逆PPP' : ''}` : ''}${notes('bear').length ? `；${notes('bear').join('；')}` : ''}`) }
       else if (!acts.length && lw.length) {
         const bullSig = lw.some((s) => s.side === 'bull'), bearSig = lw.some((s) => s.side === 'bear')
         if (bearSig && !bullSig && b.c > m10) acts.push(`空手觀望：有空方訊號，但收在 10 日線 ${p2(m10)} 之上，不放空`)
@@ -211,10 +235,6 @@ export function dailyJournal(bars: Bar[], a: Analysis, dir: 'long' | 'short', en
       : '空手觀望：沒有列入今日進場標的')
     const unreal = held > 0 ? pos * (b.c - avg) * held - cost(pos > 0 ? 'sell' : 'buy', b.c * held) : 0
     const holdPnl = origSign * (b.c - entryPrice) * qty - origOpen - cost(dir === 'long' ? 'sell' : 'buy', b.c * qty)
-    const m20 = a.ma[20]?.[i] ?? null, m60 = a.ma[60]?.[i] ?? null, m100 = a.ma[100]?.[i] ?? null
-    const ppp = m5 != null && m20 != null && m60 != null && m100 != null
-      ? (m5 > m20 && m20 > m60 && m60 > m100 ? 'ppp' : m5 < m20 && m20 < m60 && m60 < m100 ? 'reverse' : null) : null
-    const trend = m100 == null ? null : b.c > m100 ? 'up' : 'down'
     out.push({ t: b.t, c: b.c, chg: i > 0 ? b.c / bars[i - 1].c - 1 : 0, m5, m10, m20, m60, m100, trend, ppp, signals: names, action: acts.join('；'), ruleQty: pos * held, rulePnl: realized + unreal, holdPnl })
   }
   return out
