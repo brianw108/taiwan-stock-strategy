@@ -1,5 +1,7 @@
 name = "stock-signal-worker"
 main = "index.ts"
+# 個人帳戶 Brian Personal（不要部署到 HAPP）
+account_id = "f2bb1948185702b77b31c77288644e44"
 compatibility_date = "2026-12-01"
 
 # 盤中 LINE 推播：台北 08:50、12:00、13:15（UTC 00:50、04:00、05:15），週一至五；休市日程式內跳過。
@@ -15,4 +17,4 @@ SITE_URL = "https://brianw108.github.io/taiwan-stock-strategy/"
 # 第一次部署前執行：npx wrangler kv namespace create BOOK，把回傳的 id 填到下面
 [[kv_namespaces]]
 binding = "BOOK"
-id = "8b471db341954133a9d6d4714e31dc67"
+id = "03533bee21b946ec98dbc609d48b0379"
