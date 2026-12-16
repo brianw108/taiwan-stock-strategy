@@ -71,6 +71,13 @@ export function useBook() {
   }, [cfg])
 
   useEffect(() => { void syncNow() }, [syncNow])
+  // App 從背景切回前景（或電腦切回這個分頁）時自動同步，另一台改的資料馬上看得到
+  useEffect(() => {
+    const on = () => { if (document.visibilityState === 'visible') void syncNow() }
+    document.addEventListener('visibilitychange', on)
+    window.addEventListener('focus', on)
+    return () => { document.removeEventListener('visibilitychange', on); window.removeEventListener('focus', on) }
+  }, [syncNow])
 
   const save = useCallback((p: Position) => {
     const now = new Date().toISOString()
