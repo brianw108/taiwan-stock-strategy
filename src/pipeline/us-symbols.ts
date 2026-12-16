@@ -1,21 +1,22 @@
-/** 美股追蹤清單（大型權值 + 半導體 + 熱門成長股）。要增減直接改這裡。 */
+/**
+ * 美股追蹤清單：只收在 Nasdaq 掛牌的股票與 ETF（2026-12 依 Yahoo 的掛牌交易所逐檔核對）。
+ * 紐約證交所（NYSE、NYSE Arca）掛牌的不收，例如台積電 ADR、Arista、JPMorgan、SPY。要增減直接改這裡。
+ */
 export const US_SYMBOLS: [symbol: string, name: string][] = [
   ['AAPL', 'Apple'], ['MSFT', 'Microsoft'], ['NVDA', 'NVIDIA'], ['GOOGL', 'Alphabet'], ['AMZN', 'Amazon'],
-  ['META', 'Meta'], ['TSLA', 'Tesla'], ['AVGO', 'Broadcom'], ['TSM', '台積電 ADR'], ['AMD', 'AMD'],
-  ['NFLX', 'Netflix'], ['COST', 'Costco'], ['ADBE', 'Adobe'], ['CRM', 'Salesforce'], ['ORCL', 'Oracle'],
+  ['META', 'Meta'], ['TSLA', 'Tesla'], ['AVGO', 'Broadcom'], ['AMD', 'AMD'],
+  ['NFLX', 'Netflix'], ['COST', 'Costco'], ['ADBE', 'Adobe'],
   ['INTC', 'Intel'], ['QCOM', 'Qualcomm'], ['MU', 'Micron'], ['AMAT', 'Applied Materials'], ['LRCX', 'Lam Research'],
   ['KLAC', 'KLA'], ['ASML', 'ASML'], ['TXN', 'Texas Instruments'], ['MRVL', 'Marvell'], ['ARM', 'Arm'],
-  ['SMCI', 'Super Micro'], ['DELL', 'Dell'], ['PLTR', 'Palantir'], ['SNOW', 'Snowflake'], ['NOW', 'ServiceNow'],
-  ['PANW', 'Palo Alto'], ['CRWD', 'CrowdStrike'], ['SHOP', 'Shopify'], ['UBER', 'Uber'], ['ABNB', 'Airbnb'],
-  ['COIN', 'Coinbase'], ['PYPL', 'PayPal'], ['DIS', 'Disney'], ['NKE', 'Nike'], ['SBUX', 'Starbucks'],
-  ['MCD', "McDonald's"], ['KO', 'Coca-Cola'], ['PEP', 'PepsiCo'], ['WMT', 'Walmart'], ['HD', 'Home Depot'],
-  ['JPM', 'JPMorgan'], ['BAC', 'Bank of America'], ['GS', 'Goldman Sachs'], ['MS', 'Morgan Stanley'], ['V', 'Visa'],
-  ['MA', 'Mastercard'], ['BRK-B', 'Berkshire B'], ['UNH', 'UnitedHealth'], ['LLY', 'Eli Lilly'], ['JNJ', 'Johnson & Johnson'],
-  ['PFE', 'Pfizer'], ['MRK', 'Merck'], ['ABBV', 'AbbVie'], ['XOM', 'ExxonMobil'], ['CVX', 'Chevron'],
-  ['BA', 'Boeing'], ['CAT', 'Caterpillar'], ['GE', 'GE Aerospace'], ['LMT', 'Lockheed Martin'], ['IBM', 'IBM'],
-  ['CSCO', 'Cisco'], ['ANET', 'Arista'], ['VRT', 'Vertiv'], ['CEG', 'Constellation Energy'], ['T', 'AT&T'],
-  ['SPY', 'S&P 500 ETF'], ['QQQ', 'Nasdaq 100 ETF'], ['SOXX', '半導體 ETF'], ['IWM', 'Russell 2000 ETF'], ['DIA', '道瓊 ETF'],
-  ['TLT', '美債 20 年 ETF'], ['GLD', '黃金 ETF'], ['SMH', 'VanEck 半導體 ETF'],
+  ['SMCI', 'Super Micro'], ['PLTR', 'Palantir'],
+  ['PANW', 'Palo Alto'], ['CRWD', 'CrowdStrike'], ['SHOP', 'Shopify'], ['ABNB', 'Airbnb'],
+  ['COIN', 'Coinbase'], ['PYPL', 'PayPal'], ['SBUX', 'Starbucks'],
+  ['PEP', 'PepsiCo'], ['WMT', 'Walmart'],
+ 
+ 
+  ['CSCO', 'Cisco'], ['CEG', 'Constellation Energy'],
+  ['QQQ', 'Nasdaq 100 ETF'], ['SOXX', '半導體 ETF'],
+  ['TLT', '美債 20 年 ETF'], ['SMH', 'VanEck 半導體 ETF'],
   ['SPCX', 'SpaceX'],
   ['ANT', 'Anthropic'],
   // Nasdaq 100 成分股（依 2025–2026 年成分整理，指數每年 12 月調整，需定期核對）
@@ -28,18 +29,18 @@ export const US_SYMBOLS: [symbol: string, name: string][] = [
   ['PCAR', 'PACCAR'], ['ROP', 'Roper'], ['CPRT', 'Copart'], ['NXPI', 'NXP'], ['CHTR', 'Charter'],
   ['MNST', 'Monster'], ['PAYX', 'Paychex'], ['AEP', 'AEP'], ['ROST', 'Ross Stores'], ['WDAY', 'Workday'],
   ['FAST', 'Fastenal'], ['KDP', 'Keurig Dr Pepper'], ['ODFL', 'Old Dominion'], ['BKR', 'Baker Hughes'],
-  ['EXC', 'Exelon'], ['VRSK', 'Verisk'], ['CTSH', 'Cognizant'], ['XEL', 'Xcel Energy'], ['KHC', 'Kraft Heinz'],
+  ['EXC', 'Exelon'], ['VRSK', 'Verisk'], ['CTSH', 'Cognizant'], ['XEL', 'Xcel Energy'],
   ['TEAM', 'Atlassian'], ['DDOG', 'Datadog'], ['TTWO', 'Take-Two'], ['IDXX', 'IDEXX'], ['ZS', 'Zscaler'],
   ['CCEP', 'Coca-Cola Europacific'], ['AXON', 'Axon'], ['LULU', 'Lululemon'], ['GEHC', 'GE HealthCare'], ['CSGP', 'CoStar'],
   ['DXCM', 'DexCom'], ['TTD', 'Trade Desk'], ['FANG', 'Diamondback'], ['ON', 'ON Semi'],
   ['MCHP', 'Microchip'], ['CDW', 'CDW'], ['BIIB', 'Biogen'], ['GFS', 'GlobalFoundries'],
-  ['MDB', 'MongoDB'], ['AZN', 'AstraZeneca'],
+  ['MDB', 'MongoDB'],
   ['TRI', 'Thomson Reuters'],
   // 費城半導體（SOX）成分股
   ['TER', 'Teradyne'], ['ENTG', 'Entegris'], ['MPWR', 'Monolithic Power'], ['SWKS', 'Skyworks'],
-  ['COHR', 'Coherent'], ['ONTO', 'Onto Innovation'], ['MKSI', 'MKS'], ['LSCC', 'Lattice'], ['STM', 'STMicro'],
-  ['UMC', '聯電 ADR'], ['ASX', '日月光 ADR'], ['ALAB', 'Astera Labs'], ['CRDO', 'Credo'], ['AMKR', 'Amkor'],
-  ['RMBS', 'Rambus'], ['TSEM', 'Tower Semi'], ['NVMI', 'Nova'], ['WOLF', 'Wolfspeed'],
+  ['MKSI', 'MKS'], ['LSCC', 'Lattice'],
+  ['ALAB', 'Astera Labs'], ['CRDO', 'Credo'], ['AMKR', 'Amkor'],
+  ['RMBS', 'Rambus'], ['TSEM', 'Tower Semi'], ['NVMI', 'Nova'],
 ]
 
 /** 大盤指數（走 Yahoo）。key 是前端用的代號。 */
