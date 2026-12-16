@@ -37,7 +37,7 @@ export function Paper({ kind = 'real' }: { kind?: 'real' | 'sim' }) {
         <button className={mkt === 'us' ? 'on' : ''} onClick={() => setMkt('us')}>美股 {cnt('us') || ''}</button>
       </div></div>
       <CloudBox sync={sync} syncNow={syncNow} />
-      {tab === 'real' && <RealForm key={mkt} market={mkt} save={save} />}
+      <RealForm key={tab + mkt} market={mkt} save={save} sim={tab === 'sim'} />
       <div className="tiles">
         <div className="tile"><label>未實現損益</label><b className={dirClass(unreal)}>{money(unreal)}</b>{twd(unreal)}<small>持倉中 {open.length} 筆，以最新收盤價試算</small></div>
         <div className="tile"><label>已實現損益</label><b className={dirClass(realized)}>{money(realized)}</b>{twd(realized)}<small>已賣出 {closed.length} 筆；{mkt === 'tw' ? '新台幣，已扣手續費、證交稅' : '美元，以零手續費計'}</small></div>
@@ -47,7 +47,7 @@ export function Paper({ kind = 'real' }: { kind?: 'real' | 'sim' }) {
 
       <section className="card">
         <h2>持倉 <small className="muted">操作提示依老王規則：跌破 5 日線減半、跌破 10 日線全出、再出進場訊號可加碼（規則提示，非投資建議）</small></h2>
-        {!open.length ? <p className="muted">{tab === 'real' ? '還沒有輸入持股，用上面的表單新增你實際買的股票。' : '還沒有持倉。到「標的」頁挑一檔按「模擬做多／放空」。'}</p> : <div className="list">{open.map((p) => <OpenRow key={p.id} p={p} save={save} />)}</div>}
+        {!open.length ? <p className="muted">{tab === 'real' ? '還沒有輸入持股，用上面的表單新增你實際買的股票。' : '還沒有持倉。用上面的表單加入你有興趣的標的，或到「標的」頁按「模擬做多／放空」。'}</p> : <div className="list">{open.map((p) => <OpenRow key={p.id} p={p} save={save} />)}</div>}
       </section>
 
       {tab === 'sim' && <ReviewBox closed={closed} market={mkt} />}
@@ -72,7 +72,7 @@ export function Paper({ kind = 'real' }: { kind?: 'real' | 'sim' }) {
   )
 }
 
-function RealForm({ market, save }: { market: 'tw' | 'us'; save: (p: Position) => void }) {
+function RealForm({ market, save, sim = false }: { market: 'tw' | 'us'; save: (p: Position) => void; sim?: boolean }) {
   const [code, setCode] = useState(''), [px, setPx] = useState(''), [lots, setLots] = useState(market === 'tw' ? '1' : '10')
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10))
   const [dir, setDir] = useState<'long' | 'short'>('long')
@@ -90,12 +90,12 @@ function RealForm({ market, save }: { market: 'tw' | 'us'; save: (p: Position) =
     let name = c
     try { name = (await loadStock(market, c)).name } catch { setErr(`${market === 'tw' ? '台股' : '美股'}找不到 ${c}，請確認代號或切換市場`); return }
     const qty = Math.round(Number(lots) * (market === 'tw' ? 1000 : 1))
-    save({ id: newId(), market, code: c, name, dir, real: true, signals: [], updatedAt: '', fills: [{ t: date.replace(/-/g, ''), kind: 'open', price: Number(px), qty, reason: '實際成交' }] })
+    save({ id: newId(), market, code: c, name, dir, real: !sim, signals: [], updatedAt: '', fills: [{ t: date.replace(/-/g, ''), kind: 'open', price: Number(px), qty, reason: sim ? '手動加入模擬' : '實際成交' }] })
     setCode(''); setPx(''); setErr('')
   }
   return (
     <section className="card entry">
-      <h2>新增{market === 'tw' ? '台股' : '美股'}持股</h2>
+      <h2>{sim ? '手動加入模擬標的' : `新增${market === 'tw' ? '台股' : '美股'}持股`}</h2>
       <div className="entry-grid">
         <label className="ac">代號{picked && <small className="muted"> {picked.name}</small>}
           <input value={code} placeholder={market === 'tw' ? '2330 或 台積電' : 'NVDA'} autoComplete="off"
@@ -106,9 +106,9 @@ function RealForm({ market, save }: { market: 'tw' | 'us'; save: (p: Position) =
             ))}</ul>
           )}
         </label>
-        <label>成交價<input inputMode="decimal" value={px} onChange={(e) => { setPx(e.target.value); setErr('') }} /></label>
+        <label>{sim ? '模擬進場價' : '成交價'}<input inputMode="decimal" value={px} onChange={(e) => { setPx(e.target.value); setErr('') }} /></label>
         <label>{market === 'tw' ? '張數' : '股數'}<input inputMode="decimal" value={lots} onChange={(e) => setLots(e.target.value)} /></label>
-        <label>買進日期<input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
+        <label>{sim ? '進場日期' : '買進日期'}<input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
       </div>
       <div className="entry-act">
         <div className="seg"><button className={dir === 'long' ? 'on' : ''} onClick={() => setDir('long')}>買進</button><button className={dir === 'short' ? 'on' : ''} onClick={() => setDir('short')}>放空</button></div>
