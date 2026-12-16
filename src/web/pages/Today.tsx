@@ -9,13 +9,12 @@ import { useAsync } from '../lib/store'
 const money = (v: number) => `${v > 0 ? '+' : ''}${Math.round(v).toLocaleString('zh-TW')}`
 const LEVEL: Record<string, string> = { all: '🔴 出場', half: '🟠 減碼', add: '🟢 可加碼', hold: '⚪ 續抱' }
 
-/** 今日重點：每天一張操作重點卡＋模擬交易紀錄（規則計算結果，非投資建議） */
+/** 今日重點：每天一張操作重點卡（規則計算結果，非投資建議）；模擬交易紀錄在「模擬」分頁 */
 export function Today() {
   const alerts = useAsync(() => loadAlerts(), [])
   const { book } = useBook()
   const live = book.positions.filter((p) => !p.deleted)
   const holding = live.filter((p) => stats(p).open).sort((a, b) => Number(!!b.real) - Number(!!a.real))
-  const simClosed = live.filter((p) => !p.real && !stats(p).open)
   const date = alerts.data?.tw?.date ?? alerts.data?.us?.date
   return (
     <div className="page today">
@@ -44,24 +43,6 @@ export function Today() {
         <p className="muted t-note">出場規則：收盤跌破 10 日線超過 1%，或連續 2 天跌破，就一次全出（做空反之）。</p>
       </section>
 
-      <section className="card t-card">
-        <h2>📒 模擬交易紀錄</h2>
-        {(['tw', 'us'] as const).map((m) => {
-          const rows = simClosed.filter((p) => p.market === m)
-          if (!rows.length) return null
-          const sum = rows.reduce((s, p) => s + stats(p).realized, 0), win = rows.filter((p) => stats(p).realized > 0).length
-          return (
-            <div key={m} className="t-group">
-              <h3>{m === 'tw' ? '台股' : '美股'} <small className="muted">{rows.length} 筆・勝率 {Math.round((win / rows.length) * 100)}%・合計 <b className={dirClass(sum)}>{money(sum)}</b>{m === 'tw' ? ' 元' : ' 美元'}</small></h3>
-              <ul className="t-list">{rows.map((p) => {
-                const s = stats(p), last = p.fills[p.fills.length - 1]
-                return <li key={p.id}><a href={`#/s/${p.market}/${p.code}`}><b>{p.name}</b> <span className="muted">{p.dir === 'long' ? '做多' : '做空'}・{ymd(p.fills[0].t)} → {ymd(last.t)}</span></a><b className={dirClass(s.realized)}>{money(s.realized)}</b></li>
-              })}</ul>
-            </div>
-          )
-        })}
-        {!simClosed.length && <p className="muted">還沒有出場的模擬交易。出場後會記錄在這裡。</p>}
-      </section>
       <p className="muted t-note">以上都是把規則套在收盤資料上的計算結果，不是投資建議。</p>
     </div>
   )
