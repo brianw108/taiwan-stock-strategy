@@ -3,14 +3,26 @@
  *   open  08:50 開盤前：今日重點標的 ＋ 持股關鍵價位（10 日線、出場線）
  *   noon  12:00 午盤：用即時報價接成今天這根 K 重算，持股是否跌破／站回 10 日線、標的是否仍符合
  *   close 13:15 收盤前：依當下價格列出該出場、可加碼、符合進場的提示
+ * 美股（美東時間，夏令時間自動換算；台北約晚上 21:15～23:30）
+ *   us_open 09:15 開盤前：美股持股關鍵價位 ＋ 美股今日標的
+ *   us_hour 10:30 開盤後 1 小時：用 Yahoo 即時報價重算，持股是否跌破 10 日線、標的是否仍符合
  * 規則與每日收盤版相同（src/engine 的 entryCandidates、台股還原價 adjustTw）；
  * 出場：10 日線，越過超過 1% 或連續 2 天越過才算，一次全出。
  */
 import { adjustTw, analyze, entryCandidates, toBars, type Analysis, type RawBar } from '../src/engine'
 import { stats, type Book, type Position } from '../src/web/lib/paper'
 
-export type Slot = 'open' | 'noon' | 'close'
-export const SLOT_NAME: Record<Slot, string> = { open: '開盤前 08:50', noon: '午盤 12:00', close: '收盤前 13:15' }
+export type Slot = 'open' | 'noon' | 'close' | 'us_open' | 'us_hour'
+export const SLOTS: Slot[] = ['open', 'noon', 'close', 'us_open', 'us_hour']
+export const SLOT_NAME: Record<Slot, string> = {
+  open: '台股開盤前 08:50', noon: '台股午盤 12:00', close: '台股收盤前 13:15',
+  us_open: '美股開盤前（美東 09:15）', us_hour: '美股開盤後 1 小時（美東 10:30）',
+}
+const slotMarket = (s: Slot): 'tw' | 'us' => (s.startsWith('us') ? 'us' : 'tw')
+/** 盤前時段（不抓即時報價，用昨收） */
+const PRE: Slot[] = ['open', 'us_open']
+/** 會提示「可加碼」的時段 */
+const ADD_HINT: Slot[] = ['close', 'us_hour']
 /** Cron（UTC）→ 時段 */
 export const CRON_SLOT: Record<string, Slot> = { '50 0 * * 1-5': 'open', '0 4 * * 1-5': 'noon', '15 5 * * 1-5': 'close' }
 /** 免費方案排程名額有限：只用一個「每 5 分鐘」排程，依 UTC 時分決定是哪個時段（其餘時間不做事） */
@@ -19,6 +31,22 @@ const UTC_SLOT: Record<string, Slot> = { '00:50': 'open', '04:00': 'noon', '05:1
 export function slotAt(t: Date): Slot | undefined {
   return UTC_SLOT[`${String(t.getUTCHours()).padStart(2, '0')}:${String(t.getUTCMinutes()).padStart(2, '0')}`]
 }
+/** 美股排程：UTC 13–15 點每 5 分鐘（涵蓋夏令與冬令的美東 09:15、10:30），依美東時分決定時段 */
+export const CRON_US = '*/5 13-15 * * 1-5'
+const ET_SLOT: Record<string, Slot> = { '09:15': 'us_open', '10:30': 'us_hour' }
+function etParts(t: Date): { date: string; hm: string; wd: number } {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/New_York', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', weekday: 'short',
+  }).formatToParts(t).map((x) => [x.type, x.value]))
+  return { date: `${p.year}${p.month}${p.day}`, hm: `${p.hour}:${p.minute}`, wd: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(p.weekday) }
+}
+export function usSlotAt(t: Date): Slot | undefined { return ET_SLOT[etParts(t).hm] }
+
+/** 紐約證交所休市日（2026–2027；每年底要補下一年） */
+const US_HOLIDAYS = new Set([
+  '20260101', '20260119', '20260216', '20260403', '20260525', '20260619', '20260703', '20260907', '20261126', '20261225',
+  '20270101', '20270118', '20270215', '20270326', '20270531', '20270618', '20270705', '20270906', '20271125', '20271224',
+])
 
 export const BUFFER_PCT = 0.01
 const TOP = 8
@@ -38,6 +66,27 @@ const site = (env: IntradayEnv) => (env.SITE_URL ?? 'https://brianw108.github.io
 /** 台北時間的 YYYYMMDD */
 export function taipeiDate(now = new Date()): string {
   return new Date(now.getTime() + 8 * 3600_000).toISOString().slice(0, 10).replace(/-/g, '')
+}
+
+/** Yahoo 即時報價（美股）。d 為美東日期 */
+export async function usQuotes(codes: string[]): Promise<Map<string, Quote>> {
+  const out = new Map<string, Quote>()
+  await Promise.all(codes.map(async (code) => {
+    try {
+      const r = await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(code)}?interval=1d&range=1d`, { headers: { 'User-Agent': 'Mozilla/5.0' } })
+      if (!r.ok) return
+      const j = (await r.json()) as { chart?: { result?: { meta: Record<string, number>; indicators?: { quote?: { open?: number[] }[] } }[] } }
+      const res = j.chart?.result?.[0]
+      const m = res?.meta
+      if (!m || !(m.regularMarketPrice > 0)) return
+      const c = m.regularMarketPrice
+      out.set(code, {
+        code, d: etParts(new Date(m.regularMarketTime * 1000)).date, c,
+        o: res.indicators?.quote?.[0]?.open?.[0] || c, h: m.regularMarketDayHigh || c, l: m.regularMarketDayLow || c, v: m.regularMarketVolume || 0,
+      })
+    } catch { /* 單檔失敗就略過 */ }
+  }))
+  return out
 }
 
 const n = (s: string | undefined) => { const x = Number(s); return Number.isFinite(x) && x > 0 ? x : NaN }
@@ -125,22 +174,23 @@ export function exitCheck(a: Analysis, closes: number[], dir: 'long' | 'short'):
 const f = (x: number) => (x >= 100 ? x.toFixed(1) : x.toFixed(2)).replace(/\.0+$/, '')
 const pct = (a: number, b: number) => `${a >= b ? '+' : ''}${(((a - b) / b) * 100).toFixed(1)}%`
 
-/** 組出某時段的訊息；沒有任何內容時回傳 null */
 /** 組出某時段的訊息：第 1 則專門是真實持股，第 2 則是模擬部位與標的；都沒內容時回傳空陣列 */
 export async function buildMessages(env: IntradayEnv, slot: Slot, date: string): Promise<string[]> {
   const book = await env.BOOK.get<Book>('book', 'json')
   const positions: Position[] = (book?.positions ?? []).filter((p) => !p.deleted && Array.isArray(p.fills) && stats(p).open)
-  const tw = positions.filter((p) => p.market === 'tw')
-  const us = positions.filter((p) => p.market === 'us')
+  const mkt = slotMarket(slot)
+  const pre = PRE.includes(slot)
+  const mine = positions.filter((p) => p.market === mkt)
 
   const ar = await fetch(`${site(env)}data/alerts.json`, { cf: { cacheTtl: 300 } } as RequestInit)
-  const alerts = ar.ok ? ((await ar.json()) as { tw?: { date: string; long: AlertItem[]; short: AlertItem[] } }).tw : undefined
+  type Side = { date: string; long: AlertItem[]; short: AlertItem[] } | null
+  const alerts = ar.ok ? ((await ar.json()) as { tw?: Side; us?: Side })[mkt] : undefined
   const picks = alerts ? [...alerts.long, ...alerts.short].sort((x, y) => Number(y.tier === 'homerun') - Number(x.tier === 'homerun')).slice(0, TOP) : []
 
-  const codes = [...new Set([...tw.map((p) => p.code), ...picks.map((x) => x.code)])]
-  const quotes = slot === 'open' ? new Map<string, Quote>() : await twQuotes(codes)
-  // 午盤、收盤前抓到的報價日期不是今天＝今天沒開盤
-  if (slot !== 'open' && codes.length && ![...quotes.values()].some((q) => q.d === date)) return []
+  const codes = [...new Set([...mine.map((p) => p.code), ...picks.map((x) => x.code)])]
+  const quotes = pre ? new Map<string, Quote>() : mkt === 'tw' ? await twQuotes(codes) : await usQuotes(codes)
+  // 盤中抓到的報價日期不是今天＝今天沒開盤
+  if (!pre && codes.length && ![...quotes.values()].some((q) => q.d === date)) return []
 
   const cache = new Map<string, { name: string; raw: RawBar[] } | null>()
   const get = async (m: 'tw' | 'us', c: string) => {
@@ -156,11 +206,10 @@ export async function buildMessages(env: IntradayEnv, slot: Slot, date: string):
   const hold: string[] = []
   const real: string[] = []
   const realPnl: Record<'tw' | 'us', number> = { tw: 0, us: 0 }
-  for (const p of [...tw, ...us]) {
-    if (p.market === 'us' && !p.real && slot !== 'open') continue
+  for (const p of mine) {
     const d = await get(p.market, p.code)
     if (!d) continue
-    const q = p.market === 'tw' ? quotes.get(p.code) : undefined
+    const q = quotes.get(p.code)
     const { a, closes } = analyzeWithLive(p.market, d.raw, q && q.d === date ? q : undefined)
     const s = stats(p)
     const ex = exitCheck(a, closes, p.dir)
@@ -168,7 +217,7 @@ export async function buildMessages(env: IntradayEnv, slot: Slot, date: string):
     const tag = `${p.real ? '' : '［模擬］'}${p.code} ${p.name || d.name}${p.dir === 'short' ? '（空）' : ''}`
     const pnl = p.dir === 'long' ? pct(price, s.avg) : pct(s.avg, price)
     let tail = ''
-    if (slot === 'close' && !ex.out) {
+    if (ADD_HINT.includes(slot) && !ex.out) {
       const again = entryCandidates(a).find((c) => c.side === (p.dir === 'long' ? 'bull' : 'bear'))
       if (again) tail = `\n   ➕ 又出現同向進場訊號${again.tier === 'homerun' ? '（全壘打）' : ''}：可考慮加碼`
     }
@@ -176,35 +225,36 @@ export async function buildMessages(env: IntradayEnv, slot: Slot, date: string):
     if (p.real) {
       const amt = (p.dir === 'long' ? 1 : -1) * (price - s.avg) * s.qty
       realPnl[p.market] += amt
-      real.push(`${row}\n   ${s.qty.toLocaleString('en-US')} 股，未實現 ${amt >= 0 ? '+' : ''}${Math.round(amt).toLocaleString('en-US')}${p.market === 'us' ? ' 美元（昨收）' : ' 元'}`)
+      real.push(`${row}\n   ${s.qty.toLocaleString('en-US')} 股，未實現 ${amt >= 0 ? '+' : ''}${Math.round(amt).toLocaleString('en-US')}${p.market === 'us' ? ' 美元' : ' 元'}${pre ? '（昨收）' : ''}`)
     } else hold.push(row)
   }
-  if (hold.length) lines.push('', slot === 'open' ? '【模擬部位關鍵價位】' : '【模擬部位】', ...hold)
+  if (hold.length) lines.push('', pre ? '【模擬部位關鍵價位】' : '【模擬部位】', ...hold)
 
   // 標的
   const tgt: string[] = []
   for (const x of picks) {
     const star = x.tier === 'homerun' ? '⚾ ' : ''
     const side = x.side === 'bull' ? '多' : '空'
-    if (slot === 'open') {
+    if (pre) {
       tgt.push(`・${star}${x.code} ${x.name}［${side}］昨收 ${f(x.c)}`)
       continue
     }
-    const d = await get('tw', x.code)
+    const d = await get(mkt, x.code)
     const q = quotes.get(x.code)
     if (!d || !q || q.d !== date) continue
-    const { a } = analyzeWithLive('tw', d.raw, q)
+    const { a } = analyzeWithLive(mkt, d.raw, q)
     const still = entryCandidates(a).find((c) => c.side === x.side)
     const m10 = a.ma[10][a.ma[10].length - 1]
     const mark = still ? (still.tier === 'homerun' ? '✅⚾ 仍符合（全壘打）' : '✅ 仍符合') : '✕ 已不符合'
     tgt.push(`・${star}${x.code} ${x.name}［${side}］${f(q.c)}（${pct(q.c, x.c)}）${mark}${m10 != null ? `，10 日線 ${f(m10)}` : ''}`)
   }
-  if (tgt.length) lines.push('', slot === 'close' ? '【符合進場（以目前價格）】' : '【今日重點標的】', ...tgt)
+  if (tgt.length) lines.push('', ADD_HINT.includes(slot) ? '【符合進場（以目前價格）】' : '【今日重點標的】', ...tgt)
 
   const out: string[] = []
   if (real.length) {
-    const sum = [realPnl.tw && `台股 ${realPnl.tw >= 0 ? '+' : ''}${Math.round(realPnl.tw).toLocaleString('en-US')} 元`, realPnl.us && `美股 ${realPnl.us >= 0 ? '+' : ''}${Math.round(realPnl.us).toLocaleString('en-US')} 美元`].filter(Boolean).join('、')
-    out.push([`💼 我的真實持股｜${head}`, '', ...real, '', `未實現合計：${sum}`, '', '規則提示，非投資建議'].join('\n'))
+    const v = realPnl[mkt]
+    const sum = `${v >= 0 ? '+' : ''}${Math.round(v).toLocaleString('en-US')} ${mkt === 'us' ? '美元' : '元'}`
+    out.push([`💼 我的${mkt === 'us' ? '美股' : '台股'}真實持股｜${head}`, '', ...real, '', `未實現合計：${sum}`, '', '規則提示，非投資建議'].join('\n'))
   }
   if (hold.length || tgt.length) {
     lines.push('', `${site(env)}`, '規則提示，非投資建議')
@@ -226,10 +276,13 @@ export async function pushLine(env: IntradayEnv, texts: string[]): Promise<'sent
 
 /** 排程進入點：休市跳過、同一天同一時段只推一次 */
 export async function runSlot(env: IntradayEnv, slot: Slot, opts: { now?: Date; dry?: boolean } = {}): Promise<{ status: string; messages?: string[] }> {
-  const date = taipeiDate(opts.now)
-  const wd = new Date(opts.now ?? Date.now()).getUTCDay()
+  const now = opts.now ?? new Date()
+  const us = slotMarket(slot) === 'us'
+  const et = etParts(now)
+  const date = us ? et.date : taipeiDate(now)
+  const wd = us ? et.wd : now.getUTCDay()
   if (!opts.dry && (wd === 0 || wd === 6)) return { status: '週末，跳過' }
-  if (!opts.dry && (await isTwHoliday(date))) return { status: '休市日，跳過' }
+  if (!opts.dry && (us ? US_HOLIDAYS.has(date) : await isTwHoliday(date))) return { status: '休市日，跳過' }
   const key = `pushed:${date}:${slot}`
   if (!opts.dry && (await env.BOOK.get(key))) return { status: '今天這個時段已推過' }
   const messages = await buildMessages(env, slot, date)

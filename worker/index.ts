@@ -3,11 +3,11 @@
  *   GET  /book            讀模擬交易帳本（KV）         需 Authorization: Bearer <密語>
  *   PUT  /book            寫模擬交易帳本（KV，上限 1MB）需 Authorization: Bearer <密語>
  *   GET  /quote?codes=2330,6829   台股盤中報價（代理 mis.twse.com.tw，該站沒有 CORS）
- *   GET  /run?slot=open|noon|close[&send=1]  手動跑盤中推播（需密語；預設只回傳訊息不推送）
+ *   GET  /run?slot=open|noon|close|us_open|us_hour[&send=1]  手動跑盤中推播（需密語；預設只回傳訊息不推送）
  *   排程（Cron Triggers）：台北 08:50／12:00／13:15 推 LINE，見 intraday.ts
  * 環境：KV 命名空間綁定 BOOK；Secret BOOK_KEY（密語）；變數 ALLOW_ORIGIN（例如 https://brianw108.github.io）
  */
-import { CRON_SLOT, CRON_EVERY5, runSlot, slotAt, type IntradayEnv, type Slot } from './intraday'
+import { CRON_SLOT, CRON_EVERY5, CRON_US, SLOTS, runSlot, slotAt, usSlotAt, type IntradayEnv, type Slot } from './intraday'
 
 export interface Env extends IntradayEnv { BOOK: KVNamespace; BOOK_KEY: string; ALLOW_ORIGIN?: string }
 
@@ -74,7 +74,7 @@ export default {
       if (url.pathname === '/run') {
         if (!authorized(req, env)) return json({ error: '密語錯誤' }, 401, h)
         const slot = url.searchParams.get('slot') as Slot
-        if (!['open', 'noon', 'close'].includes(slot)) return json({ error: 'slot 要是 open、noon 或 close' }, 400, h)
+        if (!SLOTS.includes(slot)) return json({ error: `slot 要是 ${SLOTS.join('、')}` }, 400, h)
         return json(await runSlot(env, slot, { dry: url.searchParams.get('send') !== '1' }), 200, h)
       }
       if (url.pathname === '/book') {
@@ -98,7 +98,8 @@ export default {
     }
   },
   async scheduled(ev: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
-    const slot = ev.cron === CRON_EVERY5 ? slotAt(new Date(ev.scheduledTime)) : CRON_SLOT[ev.cron]
+    const t = new Date(ev.scheduledTime)
+    const slot = ev.cron === CRON_EVERY5 ? slotAt(t) : ev.cron === CRON_US ? usSlotAt(t) : CRON_SLOT[ev.cron]
     if (!slot) return
     ctx.waitUntil(runSlot(env, slot).then((r) => console.log(slot, r.status)))
   },
