@@ -1,7 +1,5 @@
 import type { ReactNode } from 'react'
-import { CATALOG, SOURCE_NAME, type Source } from '../../engine'
 
-const BASIS = { A: '本人／官方說法', B: '多份筆記一致', C: '本工具自訂近似' } as const
 
 /** 一條規則：標題一行、說明一行，手機上比較好讀 */
 function Item({ t, children }: { t: string; children: ReactNode }) {
@@ -58,19 +56,6 @@ export function Method() {
       </Fold>
 
 
-      {(['laowang', 'aiba'] as Source[]).map((src) => (
-        <Fold key={src} title={`${SOURCE_NAME[src]}訊號目錄`} sub={`${CATALOG.filter((c) => c.source === src).length} 個`}>
-          <div className="catalog">
-            {CATALOG.filter((c) => c.source === src).map((c) => (
-              <div key={c.id} className="cat">
-                <div><span className={`badge ${c.side} src-${c.source}`}>{c.name}</span><span className={`basis b${c.basis}`}>{BASIS[c.basis]}</span><span className="muted">權重 {c.w}</span></div>
-                <p>{c.rule}</p>
-                {c.note && <p className="muted">{c.note}</p>}
-              </div>
-            ))}
-          </div>
-        </Fold>
-      ))}
     </div>
   )
 }
