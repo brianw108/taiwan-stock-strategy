@@ -17,6 +17,7 @@ export const US_SYMBOLS: [symbol: string, name: string][] = [
   ['SPY', 'S&P 500 ETF'], ['QQQ', 'Nasdaq 100 ETF'], ['SOXX', '半導體 ETF'], ['IWM', 'Russell 2000 ETF'], ['DIA', '道瓊 ETF'],
   ['TLT', '美債 20 年 ETF'], ['GLD', '黃金 ETF'], ['SMH', 'VanEck 半導體 ETF'],
   ['SPCX', 'SpaceX'],
+  ['ANT', 'Anthropic'],
   // Nasdaq 100 成分股（依 2025–2026 年成分整理，指數每年 12 月調整，需定期核對）
   ['GOOG', 'Alphabet C'], ['TMUS', 'T-Mobile'], ['LIN', 'Linde'], ['ISRG', 'Intuitive Surgical'],
   ['INTU', 'Intuit'], ['AMGN', 'Amgen'], ['BKNG', 'Booking'], ['HON', 'Honeywell'], ['CMCSA', 'Comcast'],
