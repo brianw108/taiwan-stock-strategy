@@ -21,6 +21,17 @@ interface Props {
   focusId?: string | null
 }
 
+/** 圖上只標這些訊號（PPP＋老王的關鍵訊號），用短名稱 */
+const CHART_SIG: Record<string, string> = {
+  ppp_start: 'PPP', ppp_rev_start: '逆PPP',
+  break_prev_high: '過前高', break_prev_low: '破前低',
+  gap_up: '多方缺口', gap_down: '空方缺口', gap_fill_up: '多缺回補', gap_fill_down: '空缺回補',
+  three_yang: '三陽開泰', si_hai: '四海遊龍', san_sheng: '三聲無奈', si_mian: '四面楚歌',
+  tangle_up: '糾結突破', tangle_down: '糾結跌破', bigvol_break_high: '過大量高', bigvol_break_low: '破大量低',
+}
+
+const SIG_ORDER = Object.keys(CHART_SIG)
+
 export function Chart({ bars, analysis, mas, sources, showLevels, span, follow, height = 440, focusId }: Props) {
   const box = useRef<HTMLDivElement>(null)
   const api = useRef<{ chart: IChartApi; candle: ISeriesApi<'Candlestick'>; vol: ISeriesApi<'Histogram'>; ma: Map<MaPeriod, ISeriesApi<'Line'>>; lines: IPriceLine[] } | null>(null)
@@ -84,19 +95,21 @@ export function Chart({ bars, analysis, mas, sources, showLevels, span, follow, 
     const a = api.current
     if (!a) return
     const markers: SeriesMarker<Time>[] = []
-    const byBar = new Map<number, { bull: string[]; bear: string[]; n: { bull: number; bear: number } }>()
-    for (const s of analysis.signals) {
-      const def = DEF[s.id]
-      if (focusId ? s.id !== focusId : !sources.includes(def.source) || def.w < 3) continue
-      let e = byBar.get(s.i)
-      if (!e) byBar.set(s.i, (e = { bull: [], bear: [], n: { bull: 0, bear: 0 } }))
-      e.n[s.side]++
-      // 圖上只畫最重要（權重 3）的訊號箭頭、不寫字，名稱看下方時間軸；點選單一訊號時才寫名稱
-      if (focusId) e[s.side].push(def.name)
-    }
-    for (const [i, e] of [...byBar].sort((x, y) => x[0] - y[0])) {
-      if (e.n.bull) markers.push({ time: bars[i].t as Time, position: 'belowBar', color: UP, shape: 'arrowUp', text: e.bull.join('·'), size: 1 })
-      if (e.n.bear) markers.push({ time: bars[i].t as Time, position: 'aboveBar', color: DOWN, shape: 'arrowDown', text: e.bear.join('·'), size: 1 })
+    if (focusId) {
+      for (const s of analysis.signals) if (s.id === focusId) markers.push({ time: bars[s.i].t as Time, position: s.side === 'bull' ? 'belowBar' : 'aboveBar', color: s.side === 'bull' ? UP : DOWN, shape: s.side === 'bull' ? 'arrowUp' : 'arrowDown', text: DEF[s.id].name, size: 1 })
+    } else {
+      // 只在訊號「剛發生」時標一次：同一個訊號 40 根內不重複標；同方向 8 根內只留一個；同一天只標最重要的一個
+      const rank = (id: string) => SIG_ORDER.indexOf(id)
+      const sigs = analysis.signals.filter((s) => CHART_SIG[s.id]).sort((x, y) => x.i - y.i || rank(x.id) - rank(y.id))
+      const lastId = new Map<string, number>(), lastSide = { bull: -1e9, bear: -1e9 }
+      for (const s of sigs) {
+        if (s.i - (lastId.get(s.id) ?? -1e9) < 40) { lastId.set(s.id, s.i); continue }
+        lastId.set(s.id, s.i)
+        if (s.i - lastSide[s.side] < 8) continue
+        lastSide[s.side] = s.i
+        const bull = s.side === 'bull'
+        markers.push({ time: bars[s.i].t as Time, position: bull ? 'belowBar' : 'aboveBar', color: bull ? UP : DOWN, shape: bull ? 'arrowUp' : 'arrowDown', text: CHART_SIG[s.id], size: 1 })
+      }
     }
     a.candle.setMarkers(markers)
     a.lines.forEach((l) => a.candle.removePriceLine(l))

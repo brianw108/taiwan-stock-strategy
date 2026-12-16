@@ -10,9 +10,9 @@ const SPANS: [number, string][] = [[60, '3月'], [120, '半年'], [250, '1年'],
 
 export function Stock({ market, code }: { market: Market | 'index'; code: string }) {
   const file = useAsync(() => loadStock(market, code), [market, code])
-  const [mas, setMas] = useStored<MaPeriod[]>('mas2', [10, 100])
-  const [sources, setSources] = useStored<Source[]>('sources2', ['laowang'])
-  const [showLevels, setShowLevels] = useStored('levels2', false)
+  const [mas, setMas] = useStored<MaPeriod[]>('mas3', [5, 10, 20, 60, 100])
+  const [sources] = useStored<Source[]>('sources2', ['laowang'])
+  const [showLevels] = useStored('levels2', false)
   const [span, setSpan] = useStored('span', 120)
   const [params, setParams] = useStored<Params>('params', DEFAULT_PARAMS)
   const [watch, setWatch] = useStored<string[]>('watch', [])
@@ -59,14 +59,12 @@ export function Stock({ market, code }: { market: Market | 'index'; code: string
             {ALL_MA.map((p) => <button key={p} className={mas.includes(p) ? 'on' : ''} style={mas.includes(p) ? { background: MA_COLOR[p], color: '#000' } : undefined} onClick={() => setMas(toggle(mas, p).sort((x, y) => x - y))}>{p}日</button>)}
           </div>
           <div className="chips tight">
-            {(['aiba', 'laowang'] as Source[]).map((x) => <button key={x} className={`${sources.includes(x) ? 'on' : ''} src-${x}`} onClick={() => { setSources(toggle(sources, x)); setFocus(null) }}>{SOURCE_NAME[x]}訊號</button>)}
-            <button className={showLevels ? 'on' : ''} onClick={() => setShowLevels(!showLevels)}>支撐壓力</button>
           </div>
           <div className="seg small">{SPANS.map(([n, name]) => <button key={n} className={span === n ? 'on' : ''} onClick={() => setSpan(n)}>{name}</button>)}</div>
         </div>
         {focus && <p className="focus">圖上只顯示「{DEF[focus].name}」<button onClick={() => setFocus(null)}>顯示全部</button></p>}
         <Chart bars={bars} analysis={a} mas={mas} sources={sources} showLevels={showLevels} span={Math.min(span, bars.length)} focusId={focus} />
-        <p className="muted hint">紅色▲＝偏多訊號、綠色▼＝偏空訊號（台股慣例：漲紅跌綠）。預設只顯示 10 日線（出場線）、100 日線（大方向）和老王的重要訊號；上方按鈕可以打開其他線和訊號。</p>
+        <p className="muted hint">紅色▲＝偏多訊號、綠色▼＝偏空訊號（台股慣例：漲紅跌綠）。圖上標示 PPP 與老王訊號：前高前低、多空缺口、三陽開泰、四海遊龍、三聲無奈、四面楚歌等。</p>
       </section>
 
       <div className="verdicts">
