@@ -9,4 +9,4 @@ ALLOW_ORIGIN = "https://brianw108.github.io"
 # 第一次部署前執行：npx wrangler kv namespace create BOOK，把回傳的 id 填到下面
 [[kv_namespaces]]
 binding = "BOOK"
-id = "REPLACE_WITH_KV_ID"
+id = "8b471db341954133a9d6d4714e31dc67"
