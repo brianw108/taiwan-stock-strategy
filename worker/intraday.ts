@@ -126,7 +126,8 @@ const f = (x: number) => (x >= 100 ? x.toFixed(1) : x.toFixed(2)).replace(/\.0+$
 const pct = (a: number, b: number) => `${a >= b ? '+' : ''}${(((a - b) / b) * 100).toFixed(1)}%`
 
 /** 組出某時段的訊息；沒有任何內容時回傳 null */
-export async function buildMessage(env: IntradayEnv, slot: Slot, date: string): Promise<string | null> {
+/** 組出某時段的訊息：第 1 則專門是真實持股，第 2 則是模擬部位與標的；都沒內容時回傳空陣列 */
+export async function buildMessages(env: IntradayEnv, slot: Slot, date: string): Promise<string[]> {
   const book = await env.BOOK.get<Book>('book', 'json')
   const positions: Position[] = (book?.positions ?? []).filter((p) => !p.deleted && Array.isArray(p.fills) && stats(p).open)
   const tw = positions.filter((p) => p.market === 'tw')
@@ -139,7 +140,7 @@ export async function buildMessage(env: IntradayEnv, slot: Slot, date: string): 
   const codes = [...new Set([...tw.map((p) => p.code), ...picks.map((x) => x.code)])]
   const quotes = slot === 'open' ? new Map<string, Quote>() : await twQuotes(codes)
   // 午盤、收盤前抓到的報價日期不是今天＝今天沒開盤
-  if (slot !== 'open' && codes.length && ![...quotes.values()].some((q) => q.d === date)) return null
+  if (slot !== 'open' && codes.length && ![...quotes.values()].some((q) => q.d === date)) return []
 
   const cache = new Map<string, { name: string; raw: RawBar[] } | null>()
   const get = async (m: 'tw' | 'us', c: string) => {
@@ -148,11 +149,15 @@ export async function buildMessage(env: IntradayEnv, slot: Slot, date: string): 
     return cache.get(k)!
   }
 
-  const lines: string[] = [`📈 好球帶｜${SLOT_NAME[slot]}（${date.slice(4, 6)}/${date.slice(6)}）`]
+  const head = `${SLOT_NAME[slot]}（${date.slice(4, 6)}/${date.slice(6)}）`
+  const lines: string[] = [`📈 好球帶｜${head}`]
 
-  // 持股
+  // 持股：真實持股（台股＋美股，每個時段都列）另成一則；模擬部位放第二則
   const hold: string[] = []
-  for (const p of [...tw, ...(slot === 'open' ? us : [])]) {
+  const real: string[] = []
+  const realPnl: Record<'tw' | 'us', number> = { tw: 0, us: 0 }
+  for (const p of [...tw, ...us]) {
+    if (p.market === 'us' && !p.real && slot !== 'open') continue
     const d = await get(p.market, p.code)
     if (!d) continue
     const q = p.market === 'tw' ? quotes.get(p.code) : undefined
@@ -167,9 +172,14 @@ export async function buildMessage(env: IntradayEnv, slot: Slot, date: string): 
       const again = entryCandidates(a).find((c) => c.side === (p.dir === 'long' ? 'bull' : 'bear'))
       if (again) tail = `\n   ➕ 又出現同向進場訊號${again.tier === 'homerun' ? '（全壘打）' : ''}：可考慮加碼`
     }
-    hold.push(`・${tag} ${f(price)}（成本 ${f(s.avg)}，${pnl}）\n   ${ex.text}${tail}`)
+    const row = `・${tag} ${f(price)}（成本 ${f(s.avg)}，${pnl}）\n   ${ex.text}${tail}`
+    if (p.real) {
+      const amt = (p.dir === 'long' ? 1 : -1) * (price - s.avg) * s.qty
+      realPnl[p.market] += amt
+      real.push(`${row}\n   ${s.qty.toLocaleString('en-US')} 股，未實現 ${amt >= 0 ? '+' : ''}${Math.round(amt).toLocaleString('en-US')}${p.market === 'us' ? ' 美元（昨收）' : ' 元'}`)
+    } else hold.push(row)
   }
-  if (hold.length) lines.push('', slot === 'open' ? '【持股關鍵價位】' : '【持股】', ...hold)
+  if (hold.length) lines.push('', slot === 'open' ? '【模擬部位關鍵價位】' : '【模擬部位】', ...hold)
 
   // 標的
   const tgt: string[] = []
@@ -191,34 +201,41 @@ export async function buildMessage(env: IntradayEnv, slot: Slot, date: string): 
   }
   if (tgt.length) lines.push('', slot === 'close' ? '【符合進場（以目前價格）】' : '【今日重點標的】', ...tgt)
 
-  if (!hold.length && !tgt.length) return null
-  lines.push('', `${site(env)}`, '規則提示，非投資建議')
-  return lines.join('\n')
+  const out: string[] = []
+  if (real.length) {
+    const sum = [realPnl.tw && `台股 ${realPnl.tw >= 0 ? '+' : ''}${Math.round(realPnl.tw).toLocaleString('en-US')} 元`, realPnl.us && `美股 ${realPnl.us >= 0 ? '+' : ''}${Math.round(realPnl.us).toLocaleString('en-US')} 美元`].filter(Boolean).join('、')
+    out.push([`💼 我的真實持股｜${head}`, '', ...real, '', `未實現合計：${sum}`, '', '規則提示，非投資建議'].join('\n'))
+  }
+  if (hold.length || tgt.length) {
+    lines.push('', `${site(env)}`, '規則提示，非投資建議')
+    out.push(lines.join('\n'))
+  }
+  return out
 }
 
-export async function pushLine(env: IntradayEnv, text: string): Promise<'sent' | 'skipped'> {
+export async function pushLine(env: IntradayEnv, texts: string[]): Promise<'sent' | 'skipped'> {
   if (!env.LINE_CHANNEL_ACCESS_TOKEN || !env.LINE_USER_ID) return 'skipped'
   const r = await fetch('https://api.line.me/v2/bot/message/push', {
     method: 'POST',
     headers: { Authorization: `Bearer ${env.LINE_CHANNEL_ACCESS_TOKEN}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ to: env.LINE_USER_ID, messages: [{ type: 'text', text: text.slice(0, 4900) }] }),
+    body: JSON.stringify({ to: env.LINE_USER_ID, messages: texts.slice(0, 5).map((t) => ({ type: 'text', text: t.slice(0, 4900) })) }),
   })
   if (!r.ok) throw new Error(`LINE 推播失敗 HTTP ${r.status}：${await r.text()}`)
   return 'sent'
 }
 
 /** 排程進入點：休市跳過、同一天同一時段只推一次 */
-export async function runSlot(env: IntradayEnv, slot: Slot, opts: { now?: Date; dry?: boolean } = {}): Promise<{ status: string; text?: string | null }> {
+export async function runSlot(env: IntradayEnv, slot: Slot, opts: { now?: Date; dry?: boolean } = {}): Promise<{ status: string; messages?: string[] }> {
   const date = taipeiDate(opts.now)
   const wd = new Date(opts.now ?? Date.now()).getUTCDay()
   if (!opts.dry && (wd === 0 || wd === 6)) return { status: '週末，跳過' }
   if (!opts.dry && (await isTwHoliday(date))) return { status: '休市日，跳過' }
   const key = `pushed:${date}:${slot}`
   if (!opts.dry && (await env.BOOK.get(key))) return { status: '今天這個時段已推過' }
-  const text = await buildMessage(env, slot, date)
-  if (!text) return { status: '沒有持股也沒有標的（或今天沒開盤），不推', text }
-  if (opts.dry) return { status: 'dry-run', text }
-  const r = await pushLine(env, text)
+  const messages = await buildMessages(env, slot, date)
+  if (!messages.length) return { status: '沒有持股也沒有標的（或今天沒開盤），不推', messages }
+  if (opts.dry) return { status: 'dry-run', messages }
+  const r = await pushLine(env, messages)
   if (r === 'sent') await env.BOOK.put(key, '1', { expirationTtl: 3 * 86400 })
-  return { status: r === 'sent' ? '已推播' : '尚未設定 LINE，跳過', text }
+  return { status: r === 'sent' ? '已推播' : '尚未設定 LINE，跳過', messages }
 }
