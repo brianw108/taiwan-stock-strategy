@@ -12,12 +12,15 @@
 import { adjustTw, analyze, entryCandidates, toBars, type Analysis, type RawBar } from '../src/engine'
 import { stats, type Book, type Position } from '../src/web/lib/paper'
 
-export type Slot = 'open' | 'noon' | 'close' | 'us_open' | 'us_hour'
-export const SLOTS: Slot[] = ['open', 'noon', 'close', 'us_open', 'us_hour']
+export type Slot = 'open' | 'noon' | 'close' | 'us_open' | 'us_hour' | 'tw_auto' | 'us_auto'
+export const SLOTS: Slot[] = ['open', 'noon', 'close', 'us_open', 'us_hour', 'tw_auto', 'us_auto']
 export const SLOT_NAME: Record<Slot, string> = {
   open: '台股開盤前 08:50', noon: '台股午盤 12:00', close: '台股收盤前 13:15',
   us_open: '美股開盤前（美東 09:15）', us_hour: '美股開盤後 1 小時（美東 10:30）',
+  tw_auto: '台股收盤 13:40 模擬交易', us_auto: '美股收盤（美東 16:10）模擬交易',
 }
+/** 收盤後自動執行模擬交易的時段 */
+const AUTO: Slot[] = ['tw_auto', 'us_auto']
 const slotMarket = (s: Slot): 'tw' | 'us' => (s.startsWith('us') ? 'us' : 'tw')
 /** 盤前時段（不抓即時報價，用昨收） */
 const PRE: Slot[] = ['open', 'us_open']
@@ -27,13 +30,15 @@ const ADD_HINT: Slot[] = ['close', 'us_hour']
 export const CRON_SLOT: Record<string, Slot> = { '50 0 * * 1-5': 'open', '0 4 * * 1-5': 'noon', '15 5 * * 1-5': 'close' }
 /** 免費方案排程名額有限：只用一個「每 5 分鐘」排程，依 UTC 時分決定是哪個時段（其餘時間不做事） */
 export const CRON_EVERY5 = '*/5 0-5 * * 1-5'
-const UTC_SLOT: Record<string, Slot> = { '00:50': 'open', '04:00': 'noon', '05:15': 'close' }
+const UTC_SLOT: Record<string, Slot> = { '00:50': 'open', '04:00': 'noon', '05:15': 'close', '05:40': 'tw_auto' }
 export function slotAt(t: Date): Slot | undefined {
   return UTC_SLOT[`${String(t.getUTCHours()).padStart(2, '0')}:${String(t.getUTCMinutes()).padStart(2, '0')}`]
 }
 /** 美股排程：UTC 13–15 點每 5 分鐘（涵蓋夏令與冬令的美東 09:15、10:30），依美東時分決定時段 */
 export const CRON_US = '*/5 13-15 * * 1-5'
-const ET_SLOT: Record<string, Slot> = { '09:15': 'us_open', '10:30': 'us_hour' }
+/** 美股收盤後：UTC 20–21 點每 5 分鐘（美東 16:10，夏令／冬令） */
+export const CRON_US_CLOSE = '*/5 20-21 * * 1-5'
+const ET_SLOT: Record<string, Slot> = { '09:15': 'us_open', '10:30': 'us_hour', '16:10': 'us_auto' }
 function etParts(t: Date): { date: string; hm: string; wd: number } {
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
     timeZone: 'America/New_York', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', weekday: 'short',
@@ -263,6 +268,57 @@ export async function buildMessages(env: IntradayEnv, slot: Slot, date: string):
   return out
 }
 
+/** 模擬交易每個部位最多加碼幾次 */
+export const MAX_ADDS = 3
+
+/**
+ * 收盤後自動執行模擬交易（只動模擬部位，真實持股不碰）：
+ *   出場：10 日線越過超過 1% 或連 2 天越過 → 以收盤價全部出場
+ *   加碼：沒出場、今天又出現同方向進場訊號 → 以收盤價加碼一單位（＝最初進場股數），一天最多一次、每筆最多 3 次
+ * 會把結果寫回雲端帳本（updatedAt 更新，各裝置同步時會拿到），並回傳通知訊息。
+ */
+export async function autoTrade(env: IntradayEnv, slot: Slot, date: string, dry: boolean): Promise<string[]> {
+  const mkt = slotMarket(slot)
+  const book = await env.BOOK.get<Book>('book', 'json')
+  if (!book) return []
+  const sims = book.positions.filter((p) => !p.deleted && !p.real && p.market === mkt && Array.isArray(p.fills) && stats(p).open)
+  if (!sims.length) return []
+  const quotes = mkt === 'tw' ? await twQuotes(sims.map((p) => p.code)) : await usQuotes(sims.map((p) => p.code))
+  if (![...quotes.values()].some((q) => q.d === date)) return []
+  const now = new Date().toISOString()
+  const done: string[] = []
+  const changed = new Map<string, Position>()
+  for (const p of sims) {
+    const q = quotes.get(p.code)
+    const d = await loadRaw(env, mkt, p.code)
+    if (!q || q.d !== date || !d) continue
+    const { a, closes } = analyzeWithLive(mkt, d.raw, q)
+    const s = stats(p)
+    const long = p.dir === 'long'
+    const ex = exitCheck(a, closes, p.dir)
+    const tag = `${p.code} ${p.name || d.name}${long ? '' : '（空）'}`
+    if (ex.out) {
+      const pnl = (long ? 1 : -1) * (q.c - s.avg) * s.qty
+      changed.set(p.id, { ...p, updatedAt: now, fills: [...p.fills, { t: date, kind: 'close', price: q.c, qty: s.qty, reason: `自動：${ex.text.replace(/^⛔ /, '')}` }] })
+      done.push(`⛔ ${tag} 以 ${f(q.c)} ${long ? '全部出場' : '全部回補'} ${s.qty.toLocaleString('en-US')} 股（成本 ${f(s.avg)}，約 ${pnl >= 0 ? '+' : ''}${Math.round(pnl).toLocaleString('en-US')}${mkt === 'us' ? ' 美元' : ' 元'}，未扣成本）`)
+      continue
+    }
+    const adds = p.fills.filter((x) => x.kind === 'add')
+    if (adds.length >= MAX_ADDS || p.fills.some((x) => x.t === date && x.kind !== 'close')) continue
+    const again = entryCandidates(a).find((c) => c.side === (long ? 'bull' : 'bear'))
+    if (!again) continue
+    const unit = p.fills.find((x) => x.kind === 'open')?.qty ?? s.qty
+    changed.set(p.id, { ...p, updatedAt: now, fills: [...p.fills, { t: date, kind: 'add', price: q.c, qty: unit, reason: `自動加碼：又出現同向進場訊號${again.tier === 'homerun' ? '（全壘打）' : ''}` }] })
+    done.push(`➕ ${tag} 以 ${f(q.c)} 加碼 ${unit.toLocaleString('en-US')} 股（第 ${adds.length + 1} 次，${again.tier === 'homerun' ? '全壘打' : '進場訊號'}），停損守 10 日線出場線 ${ex.line != null ? f(ex.line) : '—'}`)
+  }
+  if (!done.length) return []
+  if (!dry) {
+    const next: Book = { positions: book.positions.map((p) => changed.get(p.id) ?? p), updatedAt: now }
+    await env.BOOK.put('book', JSON.stringify(next))
+  }
+  return [[`🤖 模擬交易自動執行｜${SLOT_NAME[slot]}（${date.slice(4, 6)}/${date.slice(6)}）`, '', ...done, '', `${site(env)}#/paper`, '只動模擬部位；規則提示，非投資建議'].join('\n')]
+}
+
 export async function pushLine(env: IntradayEnv, texts: string[]): Promise<'sent' | 'skipped'> {
   if (!env.LINE_CHANNEL_ACCESS_TOKEN || !env.LINE_USER_ID) return 'skipped'
   const r = await fetch('https://api.line.me/v2/bot/message/push', {
@@ -285,6 +341,14 @@ export async function runSlot(env: IntradayEnv, slot: Slot, opts: { now?: Date; 
   if (!opts.dry && (us ? US_HOLIDAYS.has(date) : await isTwHoliday(date))) return { status: '休市日，跳過' }
   const key = `pushed:${date}:${slot}`
   if (!opts.dry && (await env.BOOK.get(key))) return { status: '今天這個時段已推過' }
+  if (AUTO.includes(slot)) {
+    const messages = await autoTrade(env, slot, date, !!opts.dry)
+    if (!messages.length) return { status: '沒有需要自動處理的模擬部位', messages }
+    if (opts.dry) return { status: 'dry-run（帳本未修改）', messages }
+    const r = await pushLine(env, messages)
+    await env.BOOK.put(key, '1', { expirationTtl: 3 * 86400 })
+    return { status: r === 'sent' ? '已執行並推播' : '已執行（尚未設定 LINE）', messages }
+  }
   const messages = await buildMessages(env, slot, date)
   if (!messages.length) return { status: '沒有持股也沒有標的（或今天沒開盤），不推', messages }
   if (opts.dry) return { status: 'dry-run', messages }
