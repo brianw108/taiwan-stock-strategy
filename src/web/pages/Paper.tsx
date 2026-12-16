@@ -24,6 +24,9 @@ export function Paper() {
   const scan = useAsync(() => loadScan(mkt), [mkt])
   const priceOf = (code: string) => scan.data?.rows.find((r) => r.code === code)?.c
   const unreal = open.reduce((s, p) => { const c = priceOf(p.code); return c == null ? s : s + unrealized(p, c) }, 0)
+  /** 美股損益換算台幣：用 open.er-api.com 的最新匯率（每天更新） */
+  const fx = useAsync(() => (mkt === 'us' ? fetch('https://open.er-api.com/v6/latest/USD').then((r) => r.json()).then((d) => d.rates.TWD as number) : Promise.resolve(null)), [mkt])
+  const twd = (v: number) => (mkt === 'us' && fx.data ? <small className={dirClass(v)}>≈ 台幣 {Math.round(v * fx.data).toLocaleString('zh-TW')}</small> : null)
   const wins = closed.filter((p) => stats(p).realized > 0).length
   return (
     <div className="page">
@@ -39,8 +42,9 @@ export function Paper() {
       <CloudBox sync={sync} syncNow={syncNow} />
       {tab === 'real' && <RealForm key={mkt} market={mkt} save={save} />}
       <div className="tiles">
-        <div className="tile"><label>未實現損益</label><b className={dirClass(unreal)}>{money(unreal)}</b><small>持倉中 {open.length} 筆，以最新收盤價試算</small></div>
-        <div className="tile"><label>已實現損益</label><b className={dirClass(realized)}>{money(realized)}</b><small>已賣出 {closed.length} 筆；{mkt === 'tw' ? '新台幣，已扣手續費、證交稅' : '美元，以零手續費計'}</small></div>
+        <div className="tile"><label>未實現損益</label><b className={dirClass(unreal)}>{money(unreal)}</b>{twd(unreal)}<small>持倉中 {open.length} 筆，以最新收盤價試算</small></div>
+        <div className="tile"><label>已實現損益</label><b className={dirClass(realized)}>{money(realized)}</b>{twd(realized)}<small>已賣出 {closed.length} 筆；{mkt === 'tw' ? '新台幣，已扣手續費、證交稅' : '美元，以零手續費計'}</small></div>
+        {mkt === 'us' && fx.data && <p className="muted hint" style={{ gridColumn: '1 / -1', margin: 0 }}>匯率 1 美元 ＝ {fx.data.toFixed(2)} 台幣（每日更新）</p>}
         <div className="tile"><label>勝率</label><b>{closed.length ? `${Math.round((wins / closed.length) * 100)}%` : '—'}</b><small>{wins} 勝 {closed.length - wins} 敗</small></div>
       </div>
 
