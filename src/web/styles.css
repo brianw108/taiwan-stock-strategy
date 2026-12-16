@@ -234,3 +234,10 @@ select:focus, input:focus { border-color: var(--accent); }
 .m-fold.src-laowang { box-shadow: inset 3px 0 0 var(--laowang); }
 .m-fold.src-aiba { box-shadow: inset 3px 0 0 var(--aiba); }
 .method .cat p { line-height: 1.6; font-size: 14px; }
+
+/* 代號下拉建議 */
+.ac { position: relative; }
+.ac-list { position: absolute; z-index: 20; top: 100%; left: 0; right: 0; min-width: 200px; margin: 4px 0 0; padding: 4px; list-style: none; background: #fff; border-radius: 12px; box-shadow: 0 8px 24px rgba(60,40,160,.18); max-height: 280px; overflow: auto; }
+.ac-list li { display: flex; gap: 10px; padding: 9px 10px; border-radius: 8px; cursor: pointer; font-size: 14px; }
+.ac-list li:hover { background: var(--bg); }
+.ac-list li b { min-width: 52px; color: var(--accent); }

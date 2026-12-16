@@ -1,8 +1,8 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { adjustTw, analyze, DEF, toBars } from '../../engine'
 import { Loading } from '../components/bits'
 import { Insight } from '../components/Insight'
-import { dirClass, fmt, loadStock, ymd } from '../lib/data'
+import { dirClass, fmt, loadScan, loadStock, ymd } from '../lib/data'
 import { newId, useBook, useCloudCfg } from '../lib/book'
 import { useStored } from '../lib/store'
 import { exitHint, stats, unrealized, type FillKind, type Position } from '../lib/paper'
@@ -70,6 +70,13 @@ function RealForm({ market, save }: { market: 'tw' | 'us'; save: (p: Position) =
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10))
   const [dir, setDir] = useState<'long' | 'short'>('long')
   const [err, setErr] = useState('')
+  /** 代號／名稱的下拉建議：用選股頁的清單（台股約 2,300 檔、美股約 165 檔） */
+  const [list, setList] = useState<{ code: string; name: string }[]>([])
+  const [open, setOpen] = useState(false)
+  useEffect(() => { let on = true; loadScan(market).then((x) => on && setList(x.rows.map((r) => ({ code: r.code, name: r.name })))).catch(() => {}); return () => { on = false } }, [market])
+  const q = code.trim().toUpperCase()
+  const sugg = !q ? [] : [...list.filter((x) => x.code.toUpperCase().startsWith(q)), ...list.filter((x) => !x.code.toUpperCase().startsWith(q) && x.name.toUpperCase().includes(q))].slice(0, 8)
+  const picked = list.find((x) => x.code.toUpperCase() === q)
   const add = async () => {
     const c = code.trim().toUpperCase()
     if (!c || !(Number(px) > 0) || !(Number(lots) > 0)) { setErr('請填代號、成交價和張數'); return }
@@ -83,7 +90,15 @@ function RealForm({ market, save }: { market: 'tw' | 'us'; save: (p: Position) =
     <section className="card entry">
       <h2>新增{market === 'tw' ? '台股' : '美股'}持股</h2>
       <div className="entry-grid">
-        <label>代號<input value={code} placeholder={market === 'tw' ? '2330' : 'NVDA'} onChange={(e) => { setCode(e.target.value); setErr('') }} /></label>
+        <label className="ac">代號{picked && <small className="muted"> {picked.name}</small>}
+          <input value={code} placeholder={market === 'tw' ? '2330 或 台積電' : 'NVDA'} autoComplete="off"
+            onChange={(e) => { setCode(e.target.value); setErr(''); setOpen(true) }} onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 150)} />
+          {open && sugg.length > 0 && !(sugg.length === 1 && picked) && (
+            <ul className="ac-list">{sugg.map((x) => (
+              <li key={x.code} onMouseDown={(e) => { e.preventDefault(); setCode(x.code); setOpen(false) }}><b>{x.code}</b><span>{x.name}</span></li>
+            ))}</ul>
+          )}
+        </label>
         <label>成交價<input inputMode="decimal" value={px} onChange={(e) => { setPx(e.target.value); setErr('') }} /></label>
         <label>{market === 'tw' ? '張數' : '股數'}<input inputMode="decimal" value={lots} onChange={(e) => setLots(e.target.value)} /></label>
         <label>買進日期<input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
