@@ -19,6 +19,15 @@ async function pushBook(cfg: CloudCfg, b: Book) {
 
 /** 雲端設定也是全 App 共用一份：在設定欄按「儲存並同步」，帳本那邊立刻拿到新設定 */
 const CFG_KEY = 'ssl:cloud'
+const DEFAULT_URL = 'https://stock-signal-worker.brian3-wu.workers.dev'
+/** 一鍵設定連結：#/setup/<密語>。密語在 # 後面不會送到伺服器；設定好後立刻從網址列拿掉 */
+try {
+  const m = location.hash.match(/^#\/setup\/([^/?#]+)/)
+  if (m) {
+    localStorage.setItem(CFG_KEY, JSON.stringify({ url: DEFAULT_URL, key: decodeURIComponent(m[1]).trim() }))
+    history.replaceState(null, '', `${location.pathname}${location.search}#/paper`)
+  }
+} catch { /* 忽略 */ }
 let cfgNow: CloudCfg = (() => { try { const s = localStorage.getItem(CFG_KEY); return s ? (JSON.parse(s) as CloudCfg) : { url: '', key: '' } } catch { return { url: '', key: '' } } })()
 const cfgSubs = new Set<() => void>()
 function setCfgNow(v: CloudCfg | ((p: CloudCfg) => CloudCfg)) {
