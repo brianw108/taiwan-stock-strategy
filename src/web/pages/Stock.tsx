@@ -31,7 +31,7 @@ export function Stock({ market, code }: { market: Market | 'index'; code: string
   }, [base, whatIf, trial])
   const a = useMemo(() => analyze(bars, params), [bars, params])
 
-  if (file.loading || file.error || !file.data) return <div className="page"><a className="back" href="#/scan">← 返回</a><Loading error={file.error} /></div>
+  if (file.loading || file.error || !file.data) return <div className="page"><a className="back" href="#/">← 返回</a><Loading error={file.error} /></div>
   const s = a.state
   const L = bars.length - 1
   const key = `${market}:${code}`
@@ -44,7 +44,7 @@ export function Stock({ market, code }: { market: Market | 'index'; code: string
   return (
     <div className="page stock">
       <div className="stock-head">
-        <a className="back" href="#/scan">←</a>
+        <a className="back" href="#/">←</a>
         <div className="grow">
           <h1>{file.data.name} <small>{code}・{file.data.mkt}</small></h1>
           <div className={`px ${dirClass(s.chg)}`}><b>{fmt(s.close)}</b> {s.chg > 0 ? '▲' : s.chg < 0 ? '▼' : ''}{fmt(Math.abs(s.chg))}（{pct(s.chgPct)}）{trialOn && <em className="trial">試算中</em>}</div>
