@@ -86,6 +86,8 @@ jobs:
           git push -q origin "HEAD:$DATA_BRANCH"
 
       - run: npm run build
+        env:
+          VITE_BOOK_KEY: ${{ secrets.BOOK_KEY }}
 
       - uses: actions/upload-pages-artifact@v3
         with:

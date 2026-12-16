@@ -28,7 +28,15 @@ try {
     history.replaceState(null, '', `${location.pathname}${location.search}#/paper`)
   }
 } catch { /* 忽略 */ }
-let cfgNow: CloudCfg = (() => { try { const s = localStorage.getItem(CFG_KEY); return s ? (JSON.parse(s) as CloudCfg) : { url: '', key: '' } } catch { return { url: '', key: '' } } })()
+/** 部署時內建的密語（GitHub secret BOOK_KEY）：每台裝置打開就自動同步，不用設定 */
+const BUILT_IN: CloudCfg = { url: DEFAULT_URL, key: (import.meta.env.VITE_BOOK_KEY as string | undefined) ?? '' }
+let cfgNow: CloudCfg = (() => {
+  try {
+    const s = localStorage.getItem(CFG_KEY)
+    const saved = s ? (JSON.parse(s) as CloudCfg) : null
+    return saved?.url && saved.key ? saved : BUILT_IN.key ? BUILT_IN : { url: '', key: '' }
+  } catch { return BUILT_IN }
+})()
 const cfgSubs = new Set<() => void>()
 function setCfgNow(v: CloudCfg | ((p: CloudCfg) => CloudCfg)) {
   cfgNow = typeof v === 'function' ? v(cfgNow) : v
