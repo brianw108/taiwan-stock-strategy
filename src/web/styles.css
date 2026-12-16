@@ -241,3 +241,18 @@ select:focus, input:focus { border-color: var(--accent); }
 .ac-list li { display: flex; gap: 10px; padding: 9px 10px; border-radius: 8px; cursor: pointer; font-size: 14px; }
 .ac-list li:hover { background: var(--bg); }
 .ac-list li b { min-width: 52px; color: var(--accent); }
+
+/* 今日重點 */
+.t-card h2 { font-size: 17px; margin-bottom: 10px; }
+.t-group + .t-group { margin-top: 14px; }
+.t-group h3 { font-size: 15px; margin: 0 0 6px; }
+.t-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.t-list li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 14.5px; }
+.t-list li:last-child { border-bottom: 0; }
+.t-list li a { color: inherit; text-decoration: none; }
+.t-list li.t-hint { display: grid; gap: 4px; justify-content: stretch; }
+.t-row { display: flex; justify-content: space-between; align-items: center; }
+.t-lv { font-weight: 600; font-size: 14px; }
+.lv-all { color: var(--up); } .lv-half { color: #e08a00; } .lv-add { color: var(--down); }
+.t-note { font-size: 12.5px; margin: 10px 0 0; line-height: 1.6; }
+.t-more { display: inline-block; margin-top: 10px; color: var(--accent); font-weight: 600; text-decoration: none; }
