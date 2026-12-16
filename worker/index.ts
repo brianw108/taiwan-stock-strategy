@@ -7,7 +7,7 @@
  *   排程（Cron Triggers）：台北 08:50／12:00／13:15 推 LINE，見 intraday.ts
  * 環境：KV 命名空間綁定 BOOK；Secret BOOK_KEY（密語）；變數 ALLOW_ORIGIN（例如 https://brianw108.github.io）
  */
-import { CRON_SLOT, runSlot, type IntradayEnv, type Slot } from './intraday'
+import { CRON_SLOT, CRON_EVERY5, runSlot, slotAt, type IntradayEnv, type Slot } from './intraday'
 
 export interface Env extends IntradayEnv { BOOK: KVNamespace; BOOK_KEY: string; ALLOW_ORIGIN?: string }
 
@@ -98,7 +98,7 @@ export default {
     }
   },
   async scheduled(ev: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
-    const slot = CRON_SLOT[ev.cron]
+    const slot = ev.cron === CRON_EVERY5 ? slotAt(new Date(ev.scheduledTime)) : CRON_SLOT[ev.cron]
     if (!slot) return
     ctx.waitUntil(runSlot(env, slot).then((r) => console.log(slot, r.status)))
   },

@@ -13,6 +13,12 @@ export type Slot = 'open' | 'noon' | 'close'
 export const SLOT_NAME: Record<Slot, string> = { open: '開盤前 08:50', noon: '午盤 12:00', close: '收盤前 13:15' }
 /** Cron（UTC）→ 時段 */
 export const CRON_SLOT: Record<string, Slot> = { '50 0 * * 1-5': 'open', '0 4 * * 1-5': 'noon', '15 5 * * 1-5': 'close' }
+/** 免費方案排程名額有限：只用一個「每 5 分鐘」排程，依 UTC 時分決定是哪個時段（其餘時間不做事） */
+export const CRON_EVERY5 = '*/5 0-5 * * 1-5'
+const UTC_SLOT: Record<string, Slot> = { '00:50': 'open', '04:00': 'noon', '05:15': 'close' }
+export function slotAt(t: Date): Slot | undefined {
+  return UTC_SLOT[`${String(t.getUTCHours()).padStart(2, '0')}:${String(t.getUTCMinutes()).padStart(2, '0')}`]
+}
 
 export const BUFFER_PCT = 0.01
 const TOP = 8
