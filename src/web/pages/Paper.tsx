@@ -10,10 +10,10 @@ import { useAsync } from '../lib/store'
 
 const money = (v: number) => `${v > 0 ? '+' : ''}${Math.round(v).toLocaleString('en-US')}`
 
-export function Paper() {
+export function Paper({ kind = 'real' }: { kind?: 'real' | 'sim' }) {
   const { book, save, sync, syncNow } = useBook()
-  const [tab, setTab] = useStored<'real' | 'sim'>('paper-tab', 'real')
-  const [mkt, setMkt] = useStored<'tw' | 'us'>('paper-mkt', 'tw')
+  const tab = kind
+  const [mkt, setMkt] = useStored<'tw' | 'us'>(tab === 'real' ? 'paper-mkt' : 'sim-mkt', 'tw')
   const live = book.positions.filter((p) => !p.deleted && !!p.real === (tab === 'real') && p.market === mkt)
   const cnt = (m: 'tw' | 'us') => book.positions.filter((p) => !p.deleted && !!p.real === (tab === 'real') && p.market === m && stats(p).open).length
   const open = live.filter((p) => stats(p).open)
@@ -30,11 +30,8 @@ export function Paper() {
   const wins = closed.filter((p) => stats(p).realized > 0).length
   return (
     <div className="page">
-      <h1>我的部位</h1>
-      <div className="toolbar"><div className="seg">
-        <button className={tab === 'real' ? 'on' : ''} onClick={() => setTab('real')}>真實持股</button>
-        <button className={tab === 'sim' ? 'on' : ''} onClick={() => setTab('sim')}>模擬交易</button>
-      </div>
+      <h1>{tab === 'real' ? '我的真實持股' : '模擬交易'}</h1>
+      <div className="toolbar">
       <div className="seg">
         <button className={mkt === 'tw' ? 'on' : ''} onClick={() => setMkt('tw')}>台股 {cnt('tw') || ''}</button>
         <button className={mkt === 'us' ? 'on' : ''} onClick={() => setMkt('us')}>美股 {cnt('us') || ''}</button>
