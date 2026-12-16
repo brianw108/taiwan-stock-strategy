@@ -57,14 +57,6 @@ export function Method() {
         </ul>
       </Fold>
 
-      <Fold title="資料來源與限制">
-        <ul className="m-list">
-          <Item t="老王">整理自「老王不只三分鐘」2026/06/22–12/11 共 57 集的 NotebookLM 摘要，加上舊報導與觀眾筆記；衝突時以 2026 影片為準。</Item>
-          <Item t="相場式">整理自出版社書介、官方網站用語解說與讀者心得，不是逐頁對照書本。</Item>
-          <Item t="還沒納入">籌碼面（外資、投信買賣超）、週均線、持股水位建議、盤中即時報價。</Item>
-          <Item t="提醒">訊號只是把規則機械化，不代表原作者對個股的看法，也不是投資建議。</Item>
-        </ul>
-      </Fold>
 
       {(['laowang', 'aiba'] as Source[]).map((src) => (
         <Fold key={src} title={`${SOURCE_NAME[src]}訊號目錄`} sub={`${CATALOG.filter((c) => c.source === src).length} 個`}>
