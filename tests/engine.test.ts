@@ -99,28 +99,35 @@ describe('老王', () => {
   })
 })
 
+/** 假造「大方向向上」：收在 100 日線之上，且 60、100 日線都往上 */
+const up = <T extends ReturnType<typeof analyze>>(a: T, above100: boolean | null = true, ppp: string | null = null): T => {
+  const n = a.ma[5].length, rise = Array.from({ length: n }, (_, i) => 50 + i * 0.1)
+  return { ...a, ma: { ...a.ma, 60: rise, 100: rise }, state: { ...a.state, above100, ppp } as T['state'] }
+}
+
 describe('進場標的', () => {
   it('只收今天新觸發的進場訊號，且反向分數低', () => {
     const bars = Array.from({ length: 70 }, (_, i) => bar(i, 100, 100))
     bars.push(bar(70, 100, 104, 104.2, 99.8, 5000))
-    const c = entryCandidates(analyze(bars))
-    const bull = c.find((x) => x.side === 'bull')!
+    expect(entryCandidates(analyze(bars))).toEqual([]) // 資料不足 100 日，沒有大方向就不列
+    const bull = entryCandidates(up(analyze(bars))).find((x) => x.side === 'bull')!
     expect(bull.ids).toContain('tangle_up')
     expect(bull.ids.every((id) => !id.startsWith('kahanshin'))).toBe(true)
-    expect(bull.tier).toBe('laowang') // 資料不足 100 日，沒有大方向
   })
-  it('分級：100 日線同側＋PPP＝全壘打；只有 100 日線＝大方向同向', () => {
+  it('分級：大方向順向＋PPP＝全壘打；只有大方向＝大方向同向；逆勢不列', () => {
     const bars = Array.from({ length: 70 }, (_, i) => bar(i, 100, 100))
     bars.push(bar(70, 100, 104, 104.2, 99.8, 5000))
     const a = analyze(bars)
     const tier = (above100: boolean | null, ppp: string | null) =>
-      entryCandidates({ ...a, state: { ...a.state, above100, ppp } as typeof a.state }).find((x) => x.side === 'bull')?.tier
+      entryCandidates(up(a, above100, ppp)).find((x) => x.side === 'bull')?.tier
     expect(tier(true, 'ppp')).toBe('homerun')
     expect(tier(true, null)).toBe('aligned')
-    expect(tier(false, 'ppp')).toBe('laowang')
+    expect(tier(false, 'ppp')).toBeUndefined()
+    const flat = { ...a, state: { ...a.state, above100: true, ppp: 'ppp' } as typeof a.state }
+    expect(entryCandidates(flat).find((x) => x.side === 'bull')).toBeUndefined() // 60、100 日線沒往上
   })
   it('KD、缺口單獨出現不列入', () => {
-    const a = analyze(Array.from({ length: 70 }, (_, i) => bar(i, 100, 100)))
+    const a = up(analyze(Array.from({ length: 70 }, (_, i) => bar(i, 100, 100))))
     const L = a.ma[5].length - 1
     const only = (ids: string[]) => entryCandidates({ ...a, score: { ...a.score, bull: 60, bear: 0 }, signals: ids.map((id) => ({ id, i: L, side: 'bull' })) as typeof a.signals })
     expect(only(['kd_gold_low', 'gap_up'])).toEqual([])

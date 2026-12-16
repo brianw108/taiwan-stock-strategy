@@ -7,7 +7,7 @@
  */
 import { existsSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
-import { analyze, DEF, entryCandidates, TIER_RANK, toBars, type RawBar, type Side, type Tier } from '../engine'
+import { adjustTw, analyze, DEF, entryCandidates, TIER_RANK, toBars, type RawBar, type Side, type Tier } from '../engine'
 import { DATA_DIR, OUT_DIR, readJson, round, writeJson } from './util'
 import type { DailyRow } from './fetch-tw'
 import { INDEXES, US_SYMBOLS } from './us-symbols'
@@ -40,7 +40,8 @@ const ALERT_MIN_LOTS = Number(process.env.ALERT_MIN_LOTS ?? 500)
 
 function summarize(code: string, name: string, mkt: string, raw: RawBar[], lot: number): ScanRow | null {
   if (raw.length < 30) return null
-  const bars = toBars(raw)
+  // 台股用還原價計算均線與訊號（最後一根價格不變）
+  const bars = toBars(lot === 1000 ? adjustTw(raw).raw : raw)
   const a = analyze(bars)
   const L = bars.length - 1
   const vols = bars.slice(-20).map((b) => b.v)

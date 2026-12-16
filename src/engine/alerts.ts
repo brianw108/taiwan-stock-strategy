@@ -5,9 +5,9 @@ import type { Analysis, Side } from './types'
  * 「進場標的」（每日通知與模擬交易候選清單共用）：
  *   主要看老王：今天新觸發 ≥ 1 個老王的進場訊號，且該方向分數 ≥ 40、反方向 < 30。
  *   輔助看相場式的大方向（只看 100 日線與 PPP，不看相場式的進場訊號）：
- *     全壘打   ＝ 做多：收盤在 100 日線之上「且」PPP；做空：100 日線之下「且」逆PPP
- *     大方向同向 ＝ 只有 100 日線同向，還沒排成 PPP／逆PPP
- *     僅老王   ＝ 其餘
+ *   2026-12 起改用建議規則：收在 100 日線同一側，且 60、100 日線都往同方向走，才列入；
+ *     全壘打   ＝ 再加上 PPP／逆PPP
+ *     大方向同向 ＝ 其餘
  */
 export const ALERT_MIN = 40
 export const ALERT_MAX_OPPOSITE = 30
@@ -42,9 +42,13 @@ export function entryCandidates(a: Analysis): Candidate[] {
     const mine = side === 'bull' ? a.score.bull : a.score.bear
     const opp = side === 'bull' ? a.score.bear : a.score.bull
     if (mine < ALERT_MIN || opp >= ALERT_MAX_OPPOSITE) continue
+    // 建議規則的大方向：收在 100 日線同一側，且 60、100 日線都比 10 天前往同方向走；不符合就不列
     const dirOk = side === 'bull' ? above100 === true : above100 === false
+    const sg = side === 'bull' ? 1 : -1
+    const up = (p: 60 | 100) => { const n = a.ma[p][L], o = a.ma[p][L - 10]; return n != null && o != null && sg * (n - o) > 0 }
+    if (!dirOk || !up(60) || !up(100)) continue
     const pppOk = side === 'bull' ? ppp === 'ppp' : ppp === 'reverse'
-    out.push({ side, tier: dirOk && pppOk ? 'homerun' : dirOk ? 'aligned' : 'laowang', ids, score: mine })
+    out.push({ side, tier: pppOk ? 'homerun' : 'aligned', ids, score: mine })
   }
   return out
 }
