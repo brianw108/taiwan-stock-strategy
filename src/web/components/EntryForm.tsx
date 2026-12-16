@@ -25,6 +25,8 @@ export function EntryForm({ market, code, name, dir, price, date, signals, onDon
         <button className="ghost" onClick={onDone}>取消</button>
         <button className={`act ${dir === 'long' ? 'up' : 'down'}`} disabled={!ok} onClick={() => {
           save({ id: newId(), market, code, name, dir, signals, note: note || undefined, updatedAt: '', fills: [{ t: date, kind: 'open', price: Number(px), qty, reason: '模擬進場' }] })
+          // 跳到部位頁時直接切到「模擬交易」和這檔的市場，不然會停在真實持股、看起來像沒加進去
+          try { localStorage.setItem('ssl:paper-tab', JSON.stringify('sim')); localStorage.setItem('ssl:paper-mkt', JSON.stringify(market)) } catch { /* 忽略 */ }
           onDone(); location.hash = '#/paper'
         }}>確認{dir === 'long' ? '做多' : '放空'}</button>
       </div>
