@@ -2,9 +2,14 @@ name = "stock-signal-worker"
 main = "index.ts"
 compatibility_date = "2026-12-01"
 
+# 盤中 LINE 推播（UTC；台北 08:50、12:00、13:15，週一至五；休市日程式內跳過）
+[triggers]
+crons = ["50 0 * * 1-5", "0 4 * * 1-5", "15 5 * * 1-5"]
+
 # 允許呼叫的網站（逗號分隔）；本機 localhost 一律允許
 [vars]
 ALLOW_ORIGIN = "https://brianw108.github.io"
+SITE_URL = "https://brianw108.github.io/taiwan-stock-strategy/"
 
 # 第一次部署前執行：npx wrangler kv namespace create BOOK，把回傳的 id 填到下面
 [[kv_namespaces]]

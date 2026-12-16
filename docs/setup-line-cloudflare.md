@@ -135,3 +135,49 @@ channel 頁面 →「Basic settings」分頁 → 最下面「Your user ID」（U
 - ・其他：只有老王進場訊號
 
 每個市場最多列 8 檔（全壘打優先），訊息最後附網站連結。
+
+---
+
+## 三、盤中三時段 LINE 推播（Cloudflare Worker 排程）
+
+每日收盤後的推播走 GitHub Actions（上一節）；**盤中**的三次推播由 Cloudflare Worker 的排程（Cron Triggers）發送，台股交易日才推，週末與休市日自動跳過（休市日查證交所 OpenAPI）。
+
+| 台北時間 | 內容 |
+|---|---|
+| 08:50 開盤前 | 今日重點標的（前一晚收盤算出的全壘打／進場標的）＋ 持股的 10 日線與出場線 |
+| 12:00 午盤 | 用證交所即時報價接成今天這根 K 重算：持股是否跌破／站回 10 日線、標的是否仍符合 |
+| 13:15 收盤前 | 依當下價格：該出場的持股、可加碼的持股、仍符合進場的標的（13:30 收盤前還來得及下單） |
+
+- 持股來自雲端帳本（真實持股與模擬部位都會列，模擬的標「［模擬］」）；美股持股只在 08:50 列出關鍵價位。
+- 出場規則：10 日線，收盤越過超過 1% 或連續 2 天越過，一次全出（做空鏡像）。
+- 同一天同一時段只推一次；訊息最後註明「規則提示，非投資建議」。
+
+### 設定 LINE 金鑰到 Worker
+
+先照第二節第 1–4 步拿到 **Channel access token** 和 **User ID**（同一組即可），然後在終端機：
+
+```bash
+cd ~/Documents/Claude/選股/taiwan-stock-strategy/worker
+```
+
+```bash
+npx wrangler secret put LINE_CHANNEL_ACCESS_TOKEN
+```
+
+```bash
+npx wrangler secret put LINE_USER_ID
+```
+
+各自依提示貼上後按 Enter。設定後下一個時段就會開始推；沒設定時排程照跑但直接跳過，不會出錯。
+
+> 若這台 Mac 的環境變數有別的 Cloudflare API Token（例如公司帳號），指令前面加 `env -u CLOUDFLARE_API_TOKEN`，才會用你個人帳號登入的身分。
+
+### 手動測試
+
+不用等排程，用密語呼叫（只回傳訊息、不推送）：
+
+```bash
+curl -H "Authorization: Bearer 你的密語" "https://stock-signal-worker.brian3-wu.workers.dev/run?slot=noon"
+```
+
+`slot` 可用 `open`、`noon`、`close`；加上 `&send=1` 會真的推到 LINE（同一天同時段推過就不再推）。
