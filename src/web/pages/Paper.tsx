@@ -18,7 +18,12 @@ export function Paper() {
   const cnt = (m: 'tw' | 'us') => book.positions.filter((p) => !p.deleted && !!p.real === (tab === 'real') && p.market === m && stats(p).open).length
   const open = live.filter((p) => stats(p).open)
   const closed = live.filter((p) => !stats(p).open)
-  const realized = live.reduce((s, p) => s + stats(p).realized, 0)
+  /** 已實現：只算已經出場的部位（持倉中的部位買進手續費不算進來，免得還沒賣就顯示虧損） */
+  const realized = closed.reduce((s, p) => s + stats(p).realized, 0)
+  /** 未實現：持倉中的部位用最新收盤價試算 */
+  const scan = useAsync(() => loadScan(mkt), [mkt])
+  const priceOf = (code: string) => scan.data?.rows.find((r) => r.code === code)?.c
+  const unreal = open.reduce((s, p) => { const c = priceOf(p.code); return c == null ? s : s + unrealized(p, c) }, 0)
   const wins = closed.filter((p) => stats(p).realized > 0).length
   return (
     <div className="page">
@@ -34,9 +39,8 @@ export function Paper() {
       <CloudBox sync={sync} syncNow={syncNow} />
       {tab === 'real' && <RealForm key={mkt} market={mkt} save={save} />}
       <div className="tiles">
-        <div className="tile"><label>持倉中</label><b>{open.length}</b><small>筆</small></div>
-        <div className="tile"><label>已實現損益</label><b className={dirClass(realized)}>{money(realized)}</b><small>{mkt === 'tw' ? '新台幣，已扣手續費、證交稅' : '美元，以零手續費計'}</small></div>
-        <div className="tile"><label>已結束</label><b>{closed.length}</b><small>筆</small></div>
+        <div className="tile"><label>未實現損益</label><b className={dirClass(unreal)}>{money(unreal)}</b><small>持倉中 {open.length} 筆，以最新收盤價試算</small></div>
+        <div className="tile"><label>已實現損益</label><b className={dirClass(realized)}>{money(realized)}</b><small>已賣出 {closed.length} 筆；{mkt === 'tw' ? '新台幣，已扣手續費、證交稅' : '美元，以零手續費計'}</small></div>
         <div className="tile"><label>勝率</label><b>{closed.length ? `${Math.round((wins / closed.length) * 100)}%` : '—'}</b><small>{wins} 勝 {closed.length - wins} 敗</small></div>
       </div>
 
