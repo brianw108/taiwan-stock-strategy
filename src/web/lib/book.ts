@@ -1,7 +1,6 @@
 /** 模擬交易帳本：存本機，設定了雲端（Cloudflare Worker）就自動雙向同步 */
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { emptyBook, merge, type Book, type Position } from './paper'
-import { useStored } from './store'
 
 export interface CloudCfg { url: string; key: string }
 
@@ -18,8 +17,18 @@ async function pushBook(cfg: CloudCfg, b: Book) {
   if (!r.ok) throw new Error(`雲端寫入失敗（HTTP ${r.status}）`)
 }
 
-export function useCloudCfg() {
-  return useStored<CloudCfg>('cloud', { url: '', key: '' })
+/** 雲端設定也是全 App 共用一份：在設定欄按「儲存並同步」，帳本那邊立刻拿到新設定 */
+const CFG_KEY = 'ssl:cloud'
+let cfgNow: CloudCfg = (() => { try { const s = localStorage.getItem(CFG_KEY); return s ? (JSON.parse(s) as CloudCfg) : { url: '', key: '' } } catch { return { url: '', key: '' } } })()
+const cfgSubs = new Set<() => void>()
+function setCfgNow(v: CloudCfg | ((p: CloudCfg) => CloudCfg)) {
+  cfgNow = typeof v === 'function' ? v(cfgNow) : v
+  try { localStorage.setItem(CFG_KEY, JSON.stringify(cfgNow)) } catch { /* 忽略 */ }
+  cfgSubs.forEach((f) => f())
+}
+export function useCloudCfg(): [CloudCfg, typeof setCfgNow] {
+  const cfg = useSyncExternalStore((f) => { cfgSubs.add(f); return () => { cfgSubs.delete(f) } }, () => cfgNow)
+  return [cfg, setCfgNow]
 }
 
 /** 全 App 共用一份帳本，寫入立即存進 localStorage（不等畫面更新，切頁也不會遺失） */

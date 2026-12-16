@@ -31,6 +31,7 @@ export function Paper() {
         <button className={mkt === 'tw' ? 'on' : ''} onClick={() => setMkt('tw')}>台股 {cnt('tw') || ''}</button>
         <button className={mkt === 'us' ? 'on' : ''} onClick={() => setMkt('us')}>美股 {cnt('us') || ''}</button>
       </div></div>
+      <CloudBox sync={sync} syncNow={syncNow} />
       {tab === 'real' && <RealForm key={mkt} market={mkt} save={save} />}
       <div className="tiles">
         <div className="tile"><label>持倉中</label><b>{open.length}</b><small>筆</small></div>
@@ -60,7 +61,6 @@ export function Paper() {
         )}
       </section>
 
-      <CloudBox sync={sync} syncNow={syncNow} />
     </div>
   )
 }
@@ -162,7 +162,7 @@ function CloudBox({ sync, syncNow }: { sync: ReturnType<typeof useBook>['sync'];
         <div className="whatif">
           <input type="text" placeholder="https://xxx.workers.dev" value={url} onChange={(e) => setUrl(e.target.value)} />
           <input type="text" placeholder="密語" value={key} onChange={(e) => setKey(e.target.value)} />
-          <button className="btn primary" onClick={() => { setCfg({ url: url.trim(), key: key.trim() }); setTimeout(syncNow, 50) }}>儲存並同步</button>
+          <button className="btn primary" onClick={() => { const n = { url: url.trim(), key: key.trim() }; if (n.url === cfg.url && n.key === cfg.key) syncNow(); else setCfg(n) }}>儲存並同步</button>
         </div>
       </details>
     </section>
