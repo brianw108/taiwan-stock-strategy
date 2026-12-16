@@ -1,5 +1,5 @@
 // 線圖訊號室 Service Worker：介面檔案「快取優先」，行情資料「網路優先、斷網用上次的」
-const VERSION = 'v1'
+const VERSION = 'v2'
 const SHELL = `shell-${VERSION}`
 const DATA = `data-${VERSION}`
 
