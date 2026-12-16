@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { createChart, type IChartApi, type IPriceLine, type ISeriesApi, type SeriesMarker, type Time } from 'lightweight-charts'
 import { DEF, type Analysis, type Bar, type MaPeriod, type Source } from '../../engine'
 
-export const MA_COLOR: Record<MaPeriod, string> = { 5: '#f5c542', 10: '#9aa4b2', 20: '#2dd4bf', 60: '#58a6ff', 100: '#c084fc', 300: '#fb923c' }
+export const MA_COLOR: Record<MaPeriod, string> = { 5: '#f0b400', 10: '#ff7a45', 20: '#1fb5a5', 60: '#4a8df0', 100: '#a66bf0', 300: '#8a8a8a' }
 const UP = '#e5394b', DOWN = '#12a150'
 
 interface Props {
@@ -34,7 +34,7 @@ const SIG_ORDER = Object.keys(CHART_SIG)
 
 export function Chart({ bars, analysis, mas, sources, showLevels, span, follow, height = 440, focusId }: Props) {
   const box = useRef<HTMLDivElement>(null)
-  const api = useRef<{ chart: IChartApi; candle: ISeriesApi<'Candlestick'>; vol: ISeriesApi<'Histogram'>; ma: Map<MaPeriod, ISeriesApi<'Line'>>; lines: IPriceLine[] } | null>(null)
+  const api = useRef<{ chart: IChartApi; candle: ISeriesApi<'Candlestick'>; vol: ISeriesApi<'Histogram'>; ma: Map<MaPeriod, ISeriesApi<'Line'>>; lines: IPriceLine[]; segs: ISeriesApi<'Line'>[] } | null>(null)
   const [hover, setHover] = useState<number | null>(null)
   /** 只在訊號「剛發生」時標一次：同一個訊號 40 根內不重複；同方向 8 根內只留一個；同一天只標最重要的一個 */
   const marks = useMemo(() => {
@@ -51,18 +51,34 @@ export function Chart({ bars, analysis, mas, sources, showLevels, span, follow, 
     }
     return out
   }, [analysis])
-  /** 老王的缺口：還沒被回補、離現價最近的多方、空方缺口各 1 個，畫成上下兩條線 */
-  const gaps = useMemo(() => {
-    const out: { top: number; bot: number; up: boolean; i: number }[] = []
-    for (let i = 1; i < bars.length; i++) {
+  /** 短線段：最近一個還沒回補的缺口（上下兩條）、最近的前高與前低；都只從發生那根畫到最新一根 */
+  const segs = useMemo(() => {
+    const out: { from: number; price: number; color: string; title: string; dash: boolean }[] = []
+    const n = bars.length
+    if (!n) return out
+    for (let i = n - 1; i >= 1; i--) {
       const p = bars[i - 1], c = bars[i]
-      if (c.l > p.h) out.push({ top: c.l, bot: p.h, up: true, i })
-      else if (c.h < p.l) out.push({ top: p.l, bot: c.h, up: false, i })
+      const g = c.l > p.h ? { top: c.l, bot: p.h, up: true } : c.h < p.l ? { top: p.l, bot: c.h, up: false } : null
+      if (!g) continue
+      if (bars.slice(i + 1).some((b) => (g.up ? b.l <= g.bot : b.h >= g.top))) continue
+      const color = g.up ? UP : DOWN
+      out.push({ from: i - 1, price: g.top, color, title: g.up ? '多方缺口' : '空方缺口', dash: false }, { from: i - 1, price: g.bot, color, title: '', dash: false })
+      break
     }
-    const open = out.filter((g) => !bars.slice(g.i + 1).some((b) => (g.up ? b.l <= g.bot : b.h >= g.top)))
-    const close = bars.length ? bars[bars.length - 1].c : 0
-    const near = (up: boolean) => open.filter((g) => g.up === up).sort((x, y) => Math.abs((x.top + x.bot) / 2 - close) - Math.abs((y.top + y.bot) / 2 - close)).slice(0, 1)
-    return [...near(true), ...near(false)]
+    const close = bars[n - 1].c, K = 5
+    const pivot = (hi: boolean) => {
+      for (let i = n - 1 - K; i >= K; i--) {
+        const v = hi ? bars[i].h : bars[i].l
+        let ok = true
+        for (let j = i - K; j <= i + K && ok; j++) if (j !== i && (hi ? bars[j].h > v : bars[j].l < v)) ok = false
+        if (ok && (hi ? v > close : v < close)) return { i, v }
+      }
+      return null
+    }
+    const ph = pivot(true), pl = pivot(false)
+    if (ph) out.push({ from: ph.i, price: ph.v, color: '#7b5cf5', title: '前高', dash: true })
+    if (pl) out.push({ from: pl.i, price: pl.v, color: '#7b5cf5', title: '前低', dash: true })
+    return out
   }, [bars])
   const idx = useMemo(() => new Map(bars.map((b, i) => [b.t, i])), [bars])
   const idxRef = useRef(idx)
@@ -82,7 +98,7 @@ export function Chart({ bars, analysis, mas, sources, showLevels, span, follow, 
     const vol = chart.addHistogramSeries({ priceFormat: { type: 'volume' }, priceScaleId: 'vol', priceLineVisible: false, lastValueVisible: false })
     chart.priceScale('vol').applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } })
     chart.subscribeCrosshairMove((p) => setHover(p.time ? idxRef.current.get(p.time as string) ?? null : null))
-    api.current = { chart, candle, vol, ma: new Map(), lines: [] }
+    api.current = { chart, candle, vol, ma: new Map(), lines: [], segs: [] }
     return () => { chart.remove(); api.current = null }
   }, [])
 
@@ -131,10 +147,12 @@ export function Chart({ bars, analysis, mas, sources, showLevels, span, follow, 
     a.candle.setMarkers(markers)
     a.lines.forEach((l) => a.candle.removePriceLine(l))
     a.lines = []
-    if (!focusId) for (const g of gaps) {
-      const color = g.up ? 'rgba(229,57,75,.85)' : 'rgba(18,161,80,.85)'
-      a.lines.push(a.candle.createPriceLine({ price: g.top, color, lineWidth: 2, lineStyle: 0, axisLabelVisible: false, title: g.up ? '多方缺口' : '空方缺口' }))
-      a.lines.push(a.candle.createPriceLine({ price: g.bot, color, lineWidth: 2, lineStyle: 0, axisLabelVisible: false, title: '' }))
+    a.segs.forEach((x) => a.chart.removeSeries(x))
+    a.segs = []
+    if (!focusId) for (const g of segs) {
+      const l = a.chart.addLineSeries({ color: g.color, lineWidth: 2, lineStyle: g.dash ? 2 : 0, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, title: g.title })
+      l.setData(bars.slice(g.from).map((b) => ({ time: b.t as Time, value: g.price })))
+      a.segs.push(l)
     }
     if (showLevels) {
       // 只畫離現價最近的支撐、壓力各 3 條，避免滿版橫線
@@ -146,7 +164,7 @@ export function Chart({ bars, analysis, mas, sources, showLevels, span, follow, 
           a.lines.push(a.candle.createPriceLine({ price, color, lineWidth: 1, lineStyle: lv.kind === 'round' ? 1 : 2, axisLabelVisible: false, title: lv.label }))
       }
     }
-  }, [bars, analysis, sources, showLevels, focusId, marks, gaps])
+  }, [bars, analysis, sources, showLevels, focusId, marks, segs])
 
   const i = hover ?? bars.length - 1
   const b = bars[i]

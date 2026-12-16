@@ -5,7 +5,7 @@ import { Loading, ScoreBar, ScoreRing } from '../components/bits'
 import { dirClass, fmt, loadStock, pct, type Market } from '../lib/data'
 import { useAsync, useStored } from '../lib/store'
 
-const ALL_MA: MaPeriod[] = [5, 10, 20, 60, 100, 300]
+const ALL_MA: MaPeriod[] = [5, 10, 20, 60, 100]
 const SPANS: [number, string][] = [[60, '3月'], [120, '半年'], [250, '1年'], [9999, '全部']]
 
 export function Stock({ market, code }: { market: Market | 'index'; code: string }) {
@@ -56,7 +56,7 @@ export function Stock({ market, code }: { market: Market | 'index'; code: string
       <section className="card">
         <div className="chart-ctl">
           <div className="chips tight">
-            {ALL_MA.map((p) => <button key={p} className={mas.includes(p) ? 'on' : ''} style={mas.includes(p) ? { background: MA_COLOR[p], color: '#000' } : undefined} onClick={() => setMas(toggle(mas, p).sort((x, y) => x - y))}>{p}日</button>)}
+            {ALL_MA.map((p) => <button key={p} className={mas.includes(p) ? 'on' : ''} style={mas.includes(p) ? { background: MA_COLOR[p], color: '#fff', fontWeight: 700 } : undefined} onClick={() => setMas(toggle(mas, p).sort((x, y) => x - y))}>{p}日</button>)}
           </div>
           <div className="chips tight">
           </div>
