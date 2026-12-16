@@ -10,9 +10,9 @@ const SPANS: [number, string][] = [[60, '3月'], [120, '半年'], [250, '1年'],
 
 export function Stock({ market, code }: { market: Market | 'index'; code: string }) {
   const file = useAsync(() => loadStock(market, code), [market, code])
-  const [mas, setMas] = useStored<MaPeriod[]>('mas', [5, 20, 60, 100])
-  const [sources, setSources] = useStored<Source[]>('sources', ['aiba', 'laowang'])
-  const [showLevels, setShowLevels] = useStored('levels', true)
+  const [mas, setMas] = useStored<MaPeriod[]>('mas2', [10, 100])
+  const [sources, setSources] = useStored<Source[]>('sources2', ['laowang'])
+  const [showLevels, setShowLevels] = useStored('levels2', false)
   const [span, setSpan] = useStored('span', 120)
   const [params, setParams] = useStored<Params>('params', DEFAULT_PARAMS)
   const [watch, setWatch] = useStored<string[]>('watch', [])
@@ -66,7 +66,7 @@ export function Stock({ market, code }: { market: Market | 'index'; code: string
         </div>
         {focus && <p className="focus">圖上只顯示「{DEF[focus].name}」<button onClick={() => setFocus(null)}>顯示全部</button></p>}
         <Chart bars={bars} analysis={a} mas={mas} sources={sources} showLevels={showLevels} span={Math.min(span, bars.length)} focusId={focus} />
-        <p className="muted hint">紅色▲＝偏多訊號、綠色▼＝偏空訊號（台股慣例：漲紅跌綠）。圖上只標權重較高的訊號，完整清單在下方時間軸。</p>
+        <p className="muted hint">紅色▲＝偏多訊號、綠色▼＝偏空訊號（台股慣例：漲紅跌綠）。預設只顯示 10 日線（出場線）、100 日線（大方向）和老王的重要訊號；上方按鈕可以打開其他線和訊號。</p>
       </section>
 
       <div className="verdicts">

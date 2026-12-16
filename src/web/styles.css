@@ -258,3 +258,9 @@ select:focus, input:focus { border-color: var(--accent); }
 .t-more { display: inline-block; margin-top: 10px; color: var(--accent); font-weight: 600; text-decoration: none; }
 .review .tbl tr.grp td { color: var(--muted); font-size: 11px; padding-top: 16px; border-bottom: 1px solid var(--line); letter-spacing: .5px; }
 .review .tiles { margin-bottom: 14px; }
+
+/* 底部導覽 5 個項目：平均分配寬度，手機上不會被切掉 */
+@media (max-width: 760px) {
+  .nav nav { padding-left: 4px; padding-right: 4px; }
+  .nav nav a { flex: 1 1 0; min-width: 0; padding: 4px 0; }
+}

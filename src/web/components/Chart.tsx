@@ -87,16 +87,16 @@ export function Chart({ bars, analysis, mas, sources, showLevels, span, follow, 
     const byBar = new Map<number, { bull: string[]; bear: string[]; n: { bull: number; bear: number } }>()
     for (const s of analysis.signals) {
       const def = DEF[s.id]
-      if (focusId ? s.id !== focusId : !sources.includes(def.source) || def.w < 2) continue
+      if (focusId ? s.id !== focusId : !sources.includes(def.source) || def.w < 3) continue
       let e = byBar.get(s.i)
       if (!e) byBar.set(s.i, (e = { bull: [], bear: [], n: { bull: 0, bear: 0 } }))
       e.n[s.side]++
-      // 為了不讓文字疊在一起：只有最重要（權重 3）的訊號寫出名稱，其餘只畫箭頭
-      if (focusId || def.w >= 3) e[s.side].push(def.name)
+      // 圖上只畫最重要（權重 3）的訊號箭頭、不寫字，名稱看下方時間軸；點選單一訊號時才寫名稱
+      if (focusId) e[s.side].push(def.name)
     }
     for (const [i, e] of [...byBar].sort((x, y) => x[0] - y[0])) {
-      if (e.n.bull) markers.push({ time: bars[i].t as Time, position: 'belowBar', color: UP, shape: 'arrowUp', text: e.bull.join('·'), size: e.bull.length ? 1.2 : 0.7 })
-      if (e.n.bear) markers.push({ time: bars[i].t as Time, position: 'aboveBar', color: DOWN, shape: 'arrowDown', text: e.bear.join('·'), size: e.bear.length ? 1.2 : 0.7 })
+      if (e.n.bull) markers.push({ time: bars[i].t as Time, position: 'belowBar', color: UP, shape: 'arrowUp', text: e.bull.join('·'), size: 1 })
+      if (e.n.bear) markers.push({ time: bars[i].t as Time, position: 'aboveBar', color: DOWN, shape: 'arrowDown', text: e.bear.join('·'), size: 1 })
     }
     a.candle.setMarkers(markers)
     a.lines.forEach((l) => a.candle.removePriceLine(l))
