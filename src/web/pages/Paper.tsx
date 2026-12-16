@@ -5,7 +5,7 @@ import { Insight } from '../components/Insight'
 import { dirClass, fmt, loadScan, loadStock, ymd } from '../lib/data'
 import { newId, useBook, useCloudCfg } from '../lib/book'
 import { useStored } from '../lib/store'
-import { exitHint, stats, unrealized, type FillKind, type Position } from '../lib/paper'
+import { exitHint, review, stats, unrealized, type FillKind, type GroupStat, type Position } from '../lib/paper'
 import { useAsync } from '../lib/store'
 
 const money = (v: number) => `${v > 0 ? '+' : ''}${Math.round(v).toLocaleString('en-US')}`
@@ -49,6 +49,8 @@ export function Paper({ kind = 'real' }: { kind?: 'real' | 'sim' }) {
         <h2>持倉 <small className="muted">操作提示依老王規則：跌破 5 日線減半、跌破 10 日線全出、再出進場訊號可加碼（規則提示，非投資建議）</small></h2>
         {!open.length ? <p className="muted">{tab === 'real' ? '還沒有輸入持股，用上面的表單新增你實際買的股票。' : '還沒有持倉。到「標的」頁挑一檔按「模擬做多／放空」。'}</p> : <div className="list">{open.map((p) => <OpenRow key={p.id} p={p} save={save} />)}</div>}
       </section>
+
+      {tab === 'sim' && <ReviewBox closed={closed} market={mkt} />}
 
       <section className="card">
         <h2>交易紀錄</h2>
@@ -185,6 +187,55 @@ function CloudBox({ sync, syncNow }: { sync: ReturnType<typeof useBook>['sync'];
           <button className="btn primary" onClick={() => { const n = { url: url.trim(), key: key.trim() }; if (n.url === cfg.url && n.key === cfg.key) syncNow(); else setCfg(n) }}>儲存並同步</button>
         </div>
       </details>
+    </section>
+  )
+}
+
+const pctTxt = (v: number) => `${v > 0 ? '+' : ''}${(v * 100).toFixed(1)}%`
+
+/** 復盤統計：已結束的模擬交易依等級、方向、加碼、出場方式、進場訊號分組 */
+function ReviewBox({ closed, market }: { closed: Position[]; market: 'tw' | 'us' }) {
+  const r = review(closed, (id) => DEF[id]?.name ?? id)
+  const unit = market === 'tw' ? '元' : '美元'
+  const Rows = ({ title, gs }: { title: string; gs: GroupStat[] }) => (
+    <>
+      <tr className="grp"><td colSpan={6}>{title}</td></tr>
+      {gs.map((g) => (
+        <tr key={title + g.label}>
+          <td>{g.label}</td>
+          <td className="num">{g.n}</td>
+          <td className="num">{Math.round(g.win * 100)}%</td>
+          <td className={`num ${dirClass(g.avgRet)}`}>{pctTxt(g.avgRet)}</td>
+          <td className="num">{g.avgDays.toFixed(1)}</td>
+          <td className={`num ${dirClass(g.pnl)}`}>{money(g.pnl)}</td>
+        </tr>
+      ))}
+    </>
+  )
+  return (
+    <section className="card review">
+      <h2>復盤統計 <small className="muted">已結束的模擬交易；自動出場／加碼的每筆原因都記在交易紀錄裡</small></h2>
+      {!r.rows.length ? <p className="muted">還沒有結束的模擬交易。部位出場後（自動或手動）就會開始累積統計。</p> : (
+        <>
+          <div className="tiles">
+            <div className="tile"><label>交易筆數</label><b>{r.all.n}</b><small>勝 {Math.round(r.all.win * r.all.n)}・敗 {r.all.n - Math.round(r.all.win * r.all.n)}</small></div>
+            <div className="tile"><label>勝率</label><b>{Math.round(r.all.win * 100)}%</b><small>獲利筆數 ÷ 總筆數</small></div>
+            <div className="tile"><label>平均報酬</label><b className={dirClass(r.all.avgRet)}>{pctTxt(r.all.avgRet)}</b><small>每筆損益 ÷ 投入金額，再平均</small></div>
+            <div className="tile"><label>獲利因子</label><b>{r.all.pf == null ? '—' : r.all.pf.toFixed(2)}</b><small>總獲利 ÷ 總虧損，大於 1 代表賺多賠少；平均持有 {r.all.avgDays.toFixed(1)} 天</small></div>
+          </div>
+          <table className="tbl">
+            <thead><tr><th>分組</th><th className="num">筆數</th><th className="num">勝率</th><th className="num">平均報酬</th><th className="num">持有天數</th><th className="num">損益（{unit}）</th></tr></thead>
+            <tbody>
+              <Rows title="標的等級" gs={r.tier} />
+              <Rows title="方向" gs={r.dir} />
+              <Rows title="加碼" gs={r.adds} />
+              <Rows title="出場方式" gs={r.exit} />
+              <Rows title="進場訊號（一筆有多個訊號時各算一次）" gs={r.signal} />
+            </tbody>
+          </table>
+          <p className="muted hint">筆數少時統計意義不大，建議累積 20 筆以上再判斷規則好壞。規則提示，非投資建議。</p>
+        </>
+      )}
     </section>
   )
 }

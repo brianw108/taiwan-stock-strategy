@@ -256,3 +256,5 @@ select:focus, input:focus { border-color: var(--accent); }
 .lv-all { color: var(--up); } .lv-half { color: #e08a00; } .lv-add { color: var(--down); }
 .t-note { font-size: 12.5px; margin: 10px 0 0; line-height: 1.6; }
 .t-more { display: inline-block; margin-top: 10px; color: var(--accent); font-weight: 600; text-decoration: none; }
+.review .tbl tr.grp td { color: var(--muted); font-size: 11px; padding-top: 16px; border-bottom: 1px solid var(--line); letter-spacing: .5px; }
+.review .tiles { margin-bottom: 14px; }

@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { newId, useBook } from '../lib/book'
-import type { Dir } from '../lib/paper'
+import type { Dir, Position } from '../lib/paper'
 
 /** 模擬進場：預設用收盤價、台股 1 張／美股 10 股，可改 */
-export function EntryForm({ market, code, name, dir, price, date, signals, onDone }: {
-  market: 'tw' | 'us'; code: string; name: string; dir: Dir; price: number; date: string; signals: string[]; onDone: () => void
+export function EntryForm({ market, code, name, dir, price, date, signals, tier, onDone }: {
+  market: 'tw' | 'us'; code: string; name: string; dir: Dir; price: number; date: string; signals: string[]; tier?: Position['tier']; onDone: () => void
 }) {
   const { save } = useBook()
   const unit = market === 'tw' ? 1000 : 1
@@ -24,7 +24,7 @@ export function EntryForm({ market, code, name, dir, price, date, signals, onDon
       <div className="entry-act">
         <button className="ghost" onClick={onDone}>取消</button>
         <button className={`act ${dir === 'long' ? 'up' : 'down'}`} disabled={!ok} onClick={() => {
-          save({ id: newId(), market, code, name, dir, signals, note: note || undefined, updatedAt: '', fills: [{ t: date, kind: 'open', price: Number(px), qty, reason: '模擬進場' }] })
+          save({ id: newId(), market, code, name, dir, signals, tier, note: note || undefined, updatedAt: '', fills: [{ t: date, kind: 'open', price: Number(px), qty, reason: '模擬進場' }] })
           // 跳到「模擬」頁並切到這檔的市場
           try { localStorage.setItem('ssl:sim-mkt', JSON.stringify(market)) } catch { /* 忽略 */ }
           onDone(); location.hash = '#/sim'

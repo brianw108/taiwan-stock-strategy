@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { merge, stats, unrealized, type Book, type Position } from '../src/web/lib/paper'
+import { merge, review, stats, unrealized, type Book, type Position } from '../src/web/lib/paper'
 
 const pos = (over: Partial<Position> = {}): Position => ({
   id: 'a', market: 'us', code: 'AAPL', name: 'Apple', dir: 'long', signals: [], updatedAt: '2026-12-01T00:00:00Z',
@@ -36,5 +36,19 @@ describe('模擬交易', () => {
     const ok = { positions: [{ id: 'x', market: 'tw', code: '2330', name: '', dir: 'long', signals: [], fills: [], updatedAt: '2026-01-01' }], updatedAt: '2026-01-01' } as Book
     const bad = { positions: [{ id: 'y', code: '2317' }], updatedAt: '2026-01-02' } as unknown as Book
     expect(merge(ok, bad).positions.map((p) => p.id)).toEqual(['x'])
+  })
+  it('復盤統計：勝率、報酬率、持有天數、分組', () => {
+    const mk = (id: string, buy: number, sell: number, extra: Partial<Position> = {}, reason = '自動：跌破 10 日線'): Position => ({
+      id, market: 'us', code: id, name: id, dir: 'long', signals: ['tangle_up'], updatedAt: '', tier: 'homerun',
+      fills: [{ t: '20261201', kind: 'open', price: buy, qty: 10 }, { t: '20261211', kind: 'close', price: sell, qty: 10, reason }], ...extra,
+    })
+    const r = review([mk('A', 100, 110), mk('B', 100, 95, { tier: 'aligned' }, '手動')])
+    expect(r.all.n).toBe(2)
+    expect(r.all.win).toBe(0.5)
+    expect(r.all.avgRet).toBeCloseTo((0.1 - 0.05) / 2)
+    expect(r.all.avgDays).toBe(10)
+    expect(r.all.pf).toBeCloseTo(100 / 50)
+    expect(r.exit.map((g) => g.label).sort()).toEqual(['手動出場', '自動出場'])
+    expect(r.tier.find((g) => g.label === '⚾ 全壘打')?.win).toBe(1)
   })
 })

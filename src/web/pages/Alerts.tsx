@@ -49,7 +49,7 @@ function AlertRow({ x, market, date, side, open, onToggle }: { x: AlertItem; mar
         <span className="muted">出場參考：5 日線 {fmt(x.ma5)}（減半）・10 日線 {fmt(x.ma10)}（全出）</span>
         {!open && <button className={`act ghost ${side === 'long' ? 'up' : 'down'}`} onClick={onToggle}>模擬{side === 'long' ? '做多' : '放空'}</button>}
       </div>
-      {open && <EntryForm market={market} code={x.code} name={x.name} dir={side} price={x.c} date={date} signals={x.ids} onDone={onToggle} />}
+      {open && <EntryForm market={market} code={x.code} name={x.name} dir={side} price={x.c} date={date} signals={x.ids} tier={x.tier} onDone={onToggle} />}
     </div>
   )
 }
