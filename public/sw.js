@@ -1,5 +1,5 @@
-// 線圖訊號室 Service Worker：介面檔案「快取優先」，行情資料「網路優先、斷網用上次的」
-const VERSION = 'v2'
+// 好球帶 Service Worker：一律「網路優先、斷網才用快取」，改版後重開 App 就是最新版
+const VERSION = 'v3'
 const SHELL = `shell-${VERSION}`
 const DATA = `data-${VERSION}`
 
@@ -29,6 +29,7 @@ self.addEventListener('fetch', (e) => {
     return
   }
   e.respondWith(
-    caches.match(req).then((hit) => hit || fetch(req).then((res) => { if (res.ok) { const copy = res.clone(); caches.open(SHELL).then((c) => c.put(req, copy)) } return res }).catch(() => caches.match('./'))),
+    fetch(req, { cache: 'no-cache' }).then((res) => { if (res.ok) { const copy = res.clone(); caches.open(SHELL).then((c) => c.put(req, copy)) } return res })
+      .catch(() => caches.match(req).then((hit) => hit || caches.match('./'))),
   )
 })
