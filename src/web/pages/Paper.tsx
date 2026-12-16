@@ -98,13 +98,14 @@ function RealForm({ market, save, sim = false }: { market: 'tw' | 'us'; save: (p
       <h2>{sim ? '手動加入模擬標的' : `新增${market === 'tw' ? '台股' : '美股'}持股`}</h2>
       <div className="entry-grid">
         <label className="ac">代號{picked && <small className="muted"> {picked.name}</small>}
-          <input value={code} placeholder={market === 'tw' ? '2330 或 台積電' : 'NVDA'} autoComplete="off"
+          <input value={code} placeholder={market === 'tw' ? '2330 或 台積電' : '任何美股代號，如 RBLX'} autoComplete="off"
             onChange={(e) => { setCode(e.target.value); setErr(''); setOpen(true) }} onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 150)} />
           {open && sugg.length > 0 && !(sugg.length === 1 && picked) && (
             <ul className="ac-list">{sugg.map((x) => (
               <li key={x.code} onMouseDown={(e) => { e.preventDefault(); setCode(x.code); setOpen(false) }}><b>{x.code}</b><span>{x.name}</span></li>
             ))}</ul>
           )}
+          {open && market === 'us' && q && !picked && !sugg.length && <ul className="ac-list"><li onMouseDown={(e) => { e.preventDefault(); setOpen(false) }}><b>{q}</b><span>清單沒有，按「加入」時即時抓取</span></li></ul>}
         </label>
         <label>{sim ? '模擬進場價' : '成交價'}<input inputMode="decimal" value={px} onChange={(e) => { setPx(e.target.value); setErr('') }} /></label>
         <label>{market === 'tw' ? '張數' : '股數'}<input inputMode="decimal" value={lots} onChange={(e) => setLots(e.target.value)} /></label>

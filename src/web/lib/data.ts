@@ -44,7 +44,22 @@ export type AlertSide = { date: string; long: AlertItem[]; short: AlertItem[] } 
 export const loadAlerts = () => get<{ tw: AlertSide; us: AlertSide }>('alerts.json')
 export const loadMeta = () => get<Meta>('meta.json')
 export const loadScan = (m: Market) => get<Scan>(`${m}/scan.json`)
-export const loadStock = (m: Market | 'index', code: string) => get<StockFile>(`${m}/${encodeURIComponent(code)}.json`)
+const WORKER = 'https://stock-signal-worker.stock-signal-worker.workers.dev'
+/** 美股清單沒有的代號（例如 RBLX、CRWV）：改向 Worker 當場抓資料 */
+export const loadStock = (m: Market | 'index', code: string): Promise<StockFile> => {
+  const p = get<StockFile>(`${m}/${encodeURIComponent(code)}.json`)
+  if (m !== 'us') return p
+  return p.catch(() => {
+    const key = `live:${code}`
+    let q = cache.get(key) as Promise<StockFile> | undefined
+    if (!q) {
+      q = fetch(`${WORKER}/stock/us?code=${encodeURIComponent(code)}`).then((r) => { if (!r.ok) throw new Error(`找不到 ${code}`); return r.json() as Promise<StockFile> })
+      q.catch(() => cache.delete(key))
+      cache.set(key, q)
+    }
+    return q
+  })
+}
 
 export const ymd = (d: string) => (d.length === 8 ? `${d.slice(0, 4)}/${d.slice(4, 6)}/${d.slice(6, 8)}` : d)
 export const fmt = (v: number | null | undefined, d = 2) =>

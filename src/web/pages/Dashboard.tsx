@@ -29,6 +29,9 @@ export function Dashboard() {
   const meta = useAsync(loadMeta, [])
 
   const rows = scan.data?.rows ?? []
+  /** 美股：清單沒有的代號也能直接打（例如 RBLX、CRWV），點了會即時抓資料 */
+  const qq = q.trim().toUpperCase()
+  const free = market === 'us' && /^[A-Z][A-Z0-9.\-]{0,9}$/.test(qq) && !rows.some((r) => r.code === qq) ? qq : null
   const liquid = useMemo(() => rows.filter((r) => market === 'us' || r.vol >= minVol), [rows, minVol, market])
 
   const stats = useMemo(() => {
@@ -87,10 +90,11 @@ export function Dashboard() {
           ))}
         </div>
         <div className="search">
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={market === 'tw' ? '搜尋代號或名稱，例如 2330、台積電' : '搜尋代號，例如 NVDA'} />
-          {hits.length > 0 && (
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={market === 'tw' ? '搜尋代號或名稱，例如 2330、台積電' : '輸入任何美股代號，例如 NVDA、RBLX'} />
+          {(hits.length > 0 || free) && (
             <div className="search-pop">
               {hits.map((r) => <a key={r.code} href={`#/s/${market}/${r.code}`}><b>{r.code}</b> {r.name}<span className={dirClass(r.pct)}>{pct(r.pct)}</span></a>)}
+              {free && <a href={`#/s/us/${free}`}><b>{free}</b> 清單沒有，直接查看<span className="muted">即時抓取</span></a>}
             </div>
           )}
         </div>

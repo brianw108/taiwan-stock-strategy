@@ -71,6 +71,26 @@ export default {
         if (!codes.length) return json({ error: '請帶 codes，例如 ?codes=2330,2317' }, 400, h)
         return json({ quotes: await quotes(codes), at: new Date().toISOString() }, 200, { ...h, 'Cache-Control': 'max-age=10' })
       }
+      if (url.pathname === '/stock/us' && req.method === 'GET') {
+        // 美股清單以外的代號：當場向 Yahoo 抓 2 年日線，格式同網站的 data/us/<代號>.json
+        const code = (url.searchParams.get('code') ?? '').trim().toUpperCase()
+        if (!/^[A-Z][A-Z0-9.\-]{0,9}$/.test(code)) return json({ error: '代號格式不對' }, 400, h)
+        const r = await fetch(`https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(code)}?range=2y&interval=1d`, { headers: { 'User-Agent': 'Mozilla/5.0' } })
+        const j = (await r.json().catch(() => null)) as any
+        const x = j?.chart?.result?.[0]
+        if (!x?.timestamp) return json({ error: `找不到 ${code}` }, 404, h)
+        const q = x.indicators.quote[0]
+        const fmt = new Intl.DateTimeFormat('en-CA', { timeZone: x.meta.exchangeTimezoneName ?? 'America/New_York' })
+        const rd = (v: number) => Math.round(v * 100) / 100
+        const bars: [string, number, number, number, number, number][] = []
+        x.timestamp.forEach((ts: number, i: number) => {
+          const o = q.open[i], hi = q.high[i], l = q.low[i], c = q.close[i]
+          if (o == null || hi == null || l == null || c == null) return
+          bars.push([fmt.format(new Date(ts * 1000)).replace(/-/g, ''), rd(o), rd(hi), rd(l), rd(c), q.volume[i] ?? 0])
+        })
+        const name = x.meta.longName ?? x.meta.shortName ?? code
+        return json({ code, name, mkt: x.meta.fullExchangeName ?? 'US', bars }, 200, { ...h, 'Cache-Control': 'max-age=1800' })
+      }
       if (url.pathname === '/run') {
         if (!authorized(req, env)) return json({ error: '密語錯誤' }, 401, h)
         const slot = url.searchParams.get('slot') as Slot
