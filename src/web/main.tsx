@@ -35,7 +35,11 @@ function App() {
 }
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
-  window.addEventListener('load', () => navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).catch(() => {}))
+  // 註冊時要求每次都檢查新版；新版接手後自動重新整理一次，手機 App 就不會卡在舊畫面
+  window.addEventListener('load', () => navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`, { updateViaCache: 'none' })
+    .then((r) => { void r.update(); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') void r.update() }) }).catch(() => {}))
+  let reloaded = false
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded) { reloaded = true; location.reload() } })
 }
 
 createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>)
