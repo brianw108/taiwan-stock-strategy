@@ -218,3 +218,19 @@ select:focus, input:focus { border-color: var(--accent); }
 
 .jr-wrap { overflow-x: auto; } .jr td small { display: block; font-size: 10px; } .jr td { vertical-align: top; }
 .jr tr.jr-act td { background: #f6f3ff; } .jr-rp { margin-left: 4px; color: var(--accent); font-size: 10px; }
+
+/* 方法論頁：重點在前、細節收合，標題與說明分兩行 */
+.method .m-lead { margin: -4px 0 14px; line-height: 1.6; }
+.method .card h2 { font-size: 17px; }
+.m-quick { box-shadow: inset 0 3px 0 var(--accent); }
+.m-steps, .m-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.m-steps li, .m-list li { display: grid; gap: 3px; line-height: 1.65; font-size: 15px; }
+.m-steps li b { font-size: 15.5px; color: var(--accent); }
+.m-list li b { font-size: 14px; }
+.m-list li span, .m-steps li span { color: var(--text); }
+.m-note { margin: 14px 0 0; font-size: 13px; line-height: 1.6; }
+.m-fold summary { padding: 2px 0; }
+.m-fold[open] summary { margin-bottom: 12px; }
+.m-fold.src-laowang { box-shadow: inset 3px 0 0 var(--laowang); }
+.m-fold.src-aiba { box-shadow: inset 3px 0 0 var(--aiba); }
+.method .cat p { line-height: 1.6; font-size: 14px; }
