@@ -36,6 +36,34 @@ export function Chart({ bars, analysis, mas, sources, showLevels, span, follow, 
   const box = useRef<HTMLDivElement>(null)
   const api = useRef<{ chart: IChartApi; candle: ISeriesApi<'Candlestick'>; vol: ISeriesApi<'Histogram'>; ma: Map<MaPeriod, ISeriesApi<'Line'>>; lines: IPriceLine[] } | null>(null)
   const [hover, setHover] = useState<number | null>(null)
+  /** 只在訊號「剛發生」時標一次：同一個訊號 40 根內不重複；同方向 8 根內只留一個；同一天只標最重要的一個 */
+  const marks = useMemo(() => {
+    const rank = (id: string) => SIG_ORDER.indexOf(id)
+    const sigs = analysis.signals.filter((s) => CHART_SIG[s.id]).sort((x, y) => x.i - y.i || rank(x.id) - rank(y.id))
+    const lastId = new Map<string, number>(), lastSide = { bull: -1e9, bear: -1e9 }
+    const out: { i: number; id: string; name: string; bull: boolean }[] = []
+    for (const s of sigs) {
+      if (s.i - (lastId.get(s.id) ?? -1e9) < 40) { lastId.set(s.id, s.i); continue }
+      lastId.set(s.id, s.i)
+      if (s.i - lastSide[s.side] < 8) continue
+      lastSide[s.side] = s.i
+      out.push({ i: s.i, id: s.id, name: CHART_SIG[s.id], bull: s.side === 'bull' })
+    }
+    return out
+  }, [analysis])
+  /** 老王的缺口：還沒被回補、離現價最近的多方、空方缺口各 1 個，畫成上下兩條線 */
+  const gaps = useMemo(() => {
+    const out: { top: number; bot: number; up: boolean; i: number }[] = []
+    for (let i = 1; i < bars.length; i++) {
+      const p = bars[i - 1], c = bars[i]
+      if (c.l > p.h) out.push({ top: c.l, bot: p.h, up: true, i })
+      else if (c.h < p.l) out.push({ top: p.l, bot: c.h, up: false, i })
+    }
+    const open = out.filter((g) => !bars.slice(g.i + 1).some((b) => (g.up ? b.l <= g.bot : b.h >= g.top)))
+    const close = bars.length ? bars[bars.length - 1].c : 0
+    const near = (up: boolean) => open.filter((g) => g.up === up).sort((x, y) => Math.abs((x.top + x.bot) / 2 - close) - Math.abs((y.top + y.bot) / 2 - close)).slice(0, 1)
+    return [...near(true), ...near(false)]
+  }, [bars])
   const idx = useMemo(() => new Map(bars.map((b, i) => [b.t, i])), [bars])
   const idxRef = useRef(idx)
   idxRef.current = idx
@@ -98,22 +126,16 @@ export function Chart({ bars, analysis, mas, sources, showLevels, span, follow, 
     if (focusId) {
       for (const s of analysis.signals) if (s.id === focusId) markers.push({ time: bars[s.i].t as Time, position: s.side === 'bull' ? 'belowBar' : 'aboveBar', color: s.side === 'bull' ? UP : DOWN, shape: s.side === 'bull' ? 'arrowUp' : 'arrowDown', text: DEF[s.id].name, size: 1 })
     } else {
-      // 只在訊號「剛發生」時標一次：同一個訊號 40 根內不重複標；同方向 8 根內只留一個；同一天只標最重要的一個
-      const rank = (id: string) => SIG_ORDER.indexOf(id)
-      const sigs = analysis.signals.filter((s) => CHART_SIG[s.id]).sort((x, y) => x.i - y.i || rank(x.id) - rank(y.id))
-      const lastId = new Map<string, number>(), lastSide = { bull: -1e9, bear: -1e9 }
-      for (const s of sigs) {
-        if (s.i - (lastId.get(s.id) ?? -1e9) < 40) { lastId.set(s.id, s.i); continue }
-        lastId.set(s.id, s.i)
-        if (s.i - lastSide[s.side] < 8) continue
-        lastSide[s.side] = s.i
-        const bull = s.side === 'bull'
-        markers.push({ time: bars[s.i].t as Time, position: bull ? 'belowBar' : 'aboveBar', color: bull ? UP : DOWN, shape: bull ? 'arrowUp' : 'arrowDown', text: CHART_SIG[s.id], size: 1 })
-      }
+      for (const m of marks) markers.push({ time: bars[m.i].t as Time, position: m.bull ? 'belowBar' : 'aboveBar', color: m.bull ? UP : DOWN, shape: m.bull ? 'arrowUp' : 'arrowDown', text: m.name, size: 1 })
     }
     a.candle.setMarkers(markers)
     a.lines.forEach((l) => a.candle.removePriceLine(l))
     a.lines = []
+    if (!focusId) for (const g of gaps) {
+      const color = g.up ? 'rgba(229,57,75,.85)' : 'rgba(18,161,80,.85)'
+      a.lines.push(a.candle.createPriceLine({ price: g.top, color, lineWidth: 2, lineStyle: 0, axisLabelVisible: false, title: g.up ? '多方缺口' : '空方缺口' }))
+      a.lines.push(a.candle.createPriceLine({ price: g.bot, color, lineWidth: 2, lineStyle: 0, axisLabelVisible: false, title: '' }))
+    }
     if (showLevels) {
       // 只畫離現價最近的支撐、壓力各 3 條，避免滿版橫線
       const close = bars.length ? bars[bars.length - 1].c : 0
@@ -124,7 +146,7 @@ export function Chart({ bars, analysis, mas, sources, showLevels, span, follow, 
           a.lines.push(a.candle.createPriceLine({ price, color, lineWidth: 1, lineStyle: lv.kind === 'round' ? 1 : 2, axisLabelVisible: false, title: lv.label }))
       }
     }
-  }, [bars, analysis, sources, showLevels, focusId])
+  }, [bars, analysis, sources, showLevels, focusId, marks, gaps])
 
   const i = hover ?? bars.length - 1
   const b = bars[i]
@@ -142,6 +164,14 @@ export function Chart({ bars, analysis, mas, sources, showLevels, span, follow, 
         </div>
       )}
       <div ref={box} style={{ height }} />
+      {!focusId && marks.length > 0 && (
+        <div className="recent-sig">
+          <h4>最近訊號</h4>
+          <ul>{marks.slice(-5).reverse().map((m) => (
+            <li key={m.i + m.id}><span className="muted">{bars[m.i].t.slice(5).replace('-', '/')}</span><i className={m.bull ? 'dot up' : 'dot down'} /><b>{m.name}</b><span className="muted">{DEF[m.id].name}</span></li>
+          ))}</ul>
+        </div>
+      )}
     </div>
   )
 }
