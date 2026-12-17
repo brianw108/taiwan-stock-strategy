@@ -226,7 +226,15 @@ export async function buildMessages(env: IntradayEnv, slot: Slot, date: string):
       const again = entryCandidates(a).find((c) => c.side === (p.dir === 'long' ? 'bull' : 'bear'))
       if (again) tail = `\n   ➕ 又出現同向進場訊號${again.tier === 'homerun' ? '（全壘打）' : ''}：可考慮加碼`
     }
-    const row = `・${tag} ${f(price)}（成本 ${f(s.avg)}，${pnl}）\n   ${ex.text}${tail}`
+    // 明確的操作結論（依老王規則）：出場／減碼一半／續抱（可加碼）
+    const m5 = a.ma[5][a.ma[5].length - 1]
+    const below5 = m5 != null && (p.dir === 'long' ? price < m5 : price > m5)
+    const verdict = ex.out ? `👉 建議：${p.dir === 'long' ? '出場' : '回補'}（破 10 日線出場線）`
+      : ex.breach ? `👉 建議：先減碼一半，收盤仍${p.dir === 'long' ? '在 10 日線下' : '在 10 日線上'}就全出`
+      : below5 ? `👉 建議：減碼一半（${p.dir === 'long' ? '跌破' : '站上'} 5 日線 ${f(m5!)}），其餘守 10 日線`
+      : tail ? '👉 建議：續抱，可考慮加碼'
+      : `👉 建議：續抱，守 10 日線出場線 ${ex.line != null ? f(ex.line) : '—'}`
+    const row = `・${tag} ${f(price)}（成本 ${f(s.avg)}，${pnl}）\n   ${verdict}\n   ${ex.text}${tail}`
     if (p.real) {
       const amt = (p.dir === 'long' ? 1 : -1) * (price - s.avg) * s.qty
       realPnl[p.market] += amt
