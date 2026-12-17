@@ -63,7 +63,7 @@ export interface IntradayEnv {
   LINE_USER_ID?: string
 }
 
-interface Quote { code: string; d: string; c: number; o: number; h: number; l: number; v: number }
+export interface Quote { code: string; d: string; c: number; o: number; h: number; l: number; v: number; prev?: number; time?: string }
 interface AlertItem { code: string; name: string; c: number; side: 'bull' | 'bear'; tier: string; ids: string[] }
 
 const site = (env: IntradayEnv) => (env.SITE_URL ?? 'https://brianw108.github.io/taiwan-stock-strategy/').replace(/\/?$/, '/')
@@ -86,7 +86,7 @@ export async function usQuotes(codes: string[]): Promise<Map<string, Quote>> {
       if (!m || !(m.regularMarketPrice > 0)) return
       const c = m.regularMarketPrice
       out.set(code, {
-        code, d: etParts(new Date(m.regularMarketTime * 1000)).date, c,
+        code, d: etParts(new Date(m.regularMarketTime * 1000)).date, c, prev: m.chartPreviousClose || m.previousClose, time: etParts(new Date(m.regularMarketTime * 1000)).hm,
         o: res.indicators?.quote?.[0]?.open?.[0] || c, h: m.regularMarketDayHigh || c, l: m.regularMarketDayLow || c, v: m.regularMarketVolume || 0,
       })
     } catch { /* 單檔失敗就略過 */ }
@@ -306,7 +306,8 @@ export async function autoTrade(env: IntradayEnv, slot: Slot, date: string, dry:
     const long = p.dir === 'long'
     const ex = exitCheck(a, closes, p.dir)
     const tag = `${p.code} ${p.name || d.name}${long ? '' : '（空）'}`
-    if (ex.out) {
+    // 進場當天不自動出場：從隔天收盤才開始檢查（手動加入時已在出場線另一側，也給它一天）
+    if (ex.out && p.fills[0]?.t !== date) {
       const pnl = (long ? 1 : -1) * (q.c - s.avg) * s.qty
       changed.set(p.id, { ...p, updatedAt: now, fills: [...p.fills, { t: date, kind: 'close', price: q.c, qty: s.qty, reason: `自動：${ex.text.replace(/^⛔ /, '')}` }] })
       done.push(`⛔ ${tag} 以 ${f(q.c)} ${long ? '全部出場' : '全部回補'} ${s.qty.toLocaleString('en-US')} 股（成本 ${f(s.avg)}，約 ${pnl >= 0 ? '+' : ''}${Math.round(pnl).toLocaleString('en-US')}${mkt === 'us' ? ' 美元' : ' 元'}，未扣成本）`)

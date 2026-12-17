@@ -7,6 +7,7 @@
  *   排程（Cron Triggers）：台北 08:50／12:00／13:15 推 LINE，見 intraday.ts
  * 環境：KV 命名空間綁定 BOOK；Secret BOOK_KEY（密語）；變數 ALLOW_ORIGIN（例如 https://brianw108.github.io）
  */
+import { usQuotes } from './intraday'
 import { CRON_SLOT, CRON_EVERY5, CRON_US, CRON_US_CLOSE, SLOTS, runSlot, slotAt, usSlotAt, type IntradayEnv, type Slot } from './intraday'
 
 export interface Env extends IntradayEnv { BOOK: KVNamespace; BOOK_KEY: string; ALLOW_ORIGIN?: string }
@@ -67,9 +68,18 @@ export default {
     const url = new URL(req.url)
     try {
       if (url.pathname === '/quote' && req.method === 'GET') {
+        // market=us：美股（Yahoo），其餘為台股（證交所）。回傳格式相同，v 一律為股數，t 為交易所當地日期 YYYYMMDD
+        if (url.searchParams.get('market') === 'us') {
+          const codes = (url.searchParams.get('codes') ?? '').split(',').map((s) => s.trim().toUpperCase()).filter((s) => /^[A-Z][A-Z0-9.\-]{0,9}$/.test(s)).slice(0, 50)
+          if (!codes.length) return json({ error: '請帶 codes，例如 ?market=us&codes=AAPL,NVDA' }, 400, h)
+          const m = await usQuotes(codes)
+          const list = [...m.values()].map((q) => ({ code: q.code, name: q.code, t: q.d, time: q.time ?? '', o: q.o, h: q.h, l: q.l, c: q.c, prev: q.prev ?? NaN, v: q.v }))
+          return json({ quotes: list, at: new Date().toISOString() }, 200, { ...h, 'Cache-Control': 'max-age=10' })
+        }
         const codes = (url.searchParams.get('codes') ?? '').split(',').map((s) => s.trim()).filter((s) => /^[0-9A-Z]{4,6}$/.test(s)).slice(0, 50)
         if (!codes.length) return json({ error: '請帶 codes，例如 ?codes=2330,2317' }, 400, h)
-        return json({ quotes: await quotes(codes), at: new Date().toISOString() }, 200, { ...h, 'Cache-Control': 'max-age=10' })
+        const tw = (await quotes(codes)).map((q) => ({ ...q, v: q.v * 1000 }))
+        return json({ quotes: tw, at: new Date().toISOString() }, 200, { ...h, 'Cache-Control': 'max-age=10' })
       }
       if (url.pathname === '/stock/us' && req.method === 'GET') {
         // 美股清單以外的代號：當場向 Yahoo 抓 2 年日線，格式同網站的 data/us/<代號>.json
