@@ -7,7 +7,7 @@
  *   排程（Cron Triggers）：台北 08:50／12:00／13:15 推 LINE，見 intraday.ts
  * 環境：KV 命名空間綁定 BOOK；Secret BOOK_KEY（密語）；變數 ALLOW_ORIGIN（例如 https://brianw108.github.io）
  */
-import { usQuotes } from './intraday'
+import { misPrice, usQuotes, yahooTw } from './intraday'
 import { CRON_SLOT, CRON_EVERY5, CRON_US, CRON_US_CLOSE, SLOTS, runSlot, slotAt, usSlotAt, type IntradayEnv, type Slot } from './intraday'
 
 export interface Env extends IntradayEnv { BOOK: KVNamespace; BOOK_KEY: string; ALLOW_ORIGIN?: string }
@@ -36,7 +36,7 @@ function authorized(req: Request, env: Env): boolean {
   return diff === 0
 }
 
-export interface Quote { code: string; name: string; t: string; time: string; o: number; h: number; l: number; c: number; prev: number; v: number }
+import type { TwQuote as Quote } from "./intraday"
 
 const num = (s: string | undefined) => { const n = Number(s); return Number.isFinite(n) && n > 0 ? n : NaN }
 
@@ -44,13 +44,20 @@ async function quotes(codes: string[]): Promise<Quote[]> {
   // 不知道上市或上櫃，兩邊都問，有資料的那邊會回來
   const ex = codes.flatMap((c) => [`tse_${c}.tw`, `otc_${c}.tw`]).join('|')
   const url = `https://mis.twse.com.tw/stock/api/getStockInfo.jsp?ex_ch=${encodeURIComponent(ex)}&json=1&delay=0&_=${Date.now()}`
-  const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0', Referer: 'https://mis.twse.com.tw/stock/index.jsp' } })
-  if (!r.ok) throw new Error(`mis.twse HTTP ${r.status}`)
-  const d = (await r.json()) as { msgArray?: Record<string, string>[] }
+  // 證交所偶爾對雲端主機回 5xx：最多試 3 次
+  let d: { msgArray?: Record<string, string>[] } | null = null
+  let last = 0
+  for (let i = 0; i < 3 && !d; i++) {
+    if (i) await new Promise((ok) => setTimeout(ok, 400 * i))
+    const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36', Referer: 'https://mis.twse.com.tw/stock/fibest.jsp', Accept: 'application/json' } })
+    last = r.status
+    if (r.ok) d = (await r.json().catch(() => null)) as typeof d
+  }
+  if (!d) return yahooTw(codes, last)
   const out: Quote[] = []
-  for (const m of d.msgArray ?? []) {
+  for (const m of (d as { msgArray?: Record<string, string>[] }).msgArray ?? []) {
     // z＝最新成交價；剛撮合時可能是 "-"，改用最佳買價
-    const c = num(m.z) || num(m.b?.split('_')[0]) || num(m.y)
+    const c = misPrice(m)
     if (!Number.isFinite(c)) continue
     out.push({
       code: m.c, name: m.n, t: m.d, time: m.t,
@@ -61,6 +68,22 @@ async function quotes(codes: string[]): Promise<Quote[]> {
   return out
 }
 
+/** GET /quote：market=us 走 Yahoo，其餘走證交所 */
+async function quoteRoute(url: URL, h: Record<string, string>): Promise<Response> {
+  // market=us：美股（Yahoo），其餘為台股（證交所）。回傳格式相同，v 一律為股數，t 為交易所當地日期 YYYYMMDD
+  if (url.searchParams.get('market') === 'us') {
+    const codes = (url.searchParams.get('codes') ?? '').split(',').map((s) => s.trim().toUpperCase()).filter((s) => /^[A-Z][A-Z0-9.\-]{0,9}$/.test(s)).slice(0, 50)
+    if (!codes.length) return json({ error: '請帶 codes，例如 ?market=us&codes=AAPL,NVDA' }, 400, h)
+    const m = await usQuotes(codes)
+    const list = [...m.values()].map((q) => ({ code: q.code, name: q.code, t: q.d, time: q.time ?? '', o: q.o, h: q.h, l: q.l, c: q.c, prev: q.prev ?? NaN, v: q.v }))
+    return json({ quotes: list, at: new Date().toISOString() }, 200, { ...h, 'Cache-Control': 'max-age=10' })
+  }
+  const codes = (url.searchParams.get('codes') ?? '').split(',').map((s) => s.trim()).filter((s) => /^[0-9A-Z]{4,6}$/.test(s)).slice(0, 50)
+  if (!codes.length) return json({ error: '請帶 codes，例如 ?codes=2330,2317' }, 400, h)
+  const tw = (await quotes(codes)).map((q) => ({ ...q, v: q.v * 1000 }))
+  return json({ quotes: tw, at: new Date().toISOString() }, 200, { ...h, 'Cache-Control': 'max-age=10' })
+}
+
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const h = cors(env, req)
@@ -68,18 +91,14 @@ export default {
     const url = new URL(req.url)
     try {
       if (url.pathname === '/quote' && req.method === 'GET') {
-        // market=us：美股（Yahoo），其餘為台股（證交所）。回傳格式相同，v 一律為股數，t 為交易所當地日期 YYYYMMDD
-        if (url.searchParams.get('market') === 'us') {
-          const codes = (url.searchParams.get('codes') ?? '').split(',').map((s) => s.trim().toUpperCase()).filter((s) => /^[A-Z][A-Z0-9.\-]{0,9}$/.test(s)).slice(0, 50)
-          if (!codes.length) return json({ error: '請帶 codes，例如 ?market=us&codes=AAPL,NVDA' }, 400, h)
-          const m = await usQuotes(codes)
-          const list = [...m.values()].map((q) => ({ code: q.code, name: q.code, t: q.d, time: q.time ?? '', o: q.o, h: q.h, l: q.l, c: q.c, prev: q.prev ?? NaN, v: q.v }))
-          return json({ quotes: list, at: new Date().toISOString() }, 200, { ...h, 'Cache-Control': 'max-age=10' })
-        }
-        const codes = (url.searchParams.get('codes') ?? '').split(',').map((s) => s.trim()).filter((s) => /^[0-9A-Z]{4,6}$/.test(s)).slice(0, 50)
-        if (!codes.length) return json({ error: '請帶 codes，例如 ?codes=2330,2317' }, 400, h)
-        const tw = (await quotes(codes)).map((q) => ({ ...q, v: q.v * 1000 }))
-        return json({ quotes: tw, at: new Date().toISOString() }, 200, { ...h, 'Cache-Control': 'max-age=10' })
+        // 同一組代號 15 秒內共用結果，少打證交所／Yahoo
+        const cache = (caches as unknown as { default: Cache }).default
+        const ck = new Request(`https://quote-cache/${url.search}`)
+        const hit = await cache.match(ck)
+        if (hit) return new Response(hit.body, { status: 200, headers: { ...h, 'Content-Type': 'application/json; charset=utf-8', 'X-Cache': 'hit' } })
+        const res = await quoteRoute(url, h)
+        if (res.status === 200) await cache.put(ck, new Response(res.clone().body, { headers: { 'Cache-Control': 'max-age=15', 'Content-Type': 'application/json' } }))
+        return res
       }
       if (url.pathname === '/stock/us' && req.method === 'GET') {
         // 美股清單以外的代號：當場向 Yahoo 抓 2 年日線，格式同網站的 data/us/<代號>.json

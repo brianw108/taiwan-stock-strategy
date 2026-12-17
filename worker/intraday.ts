@@ -97,6 +97,36 @@ export async function usQuotes(codes: string[]): Promise<Map<string, Quote>> {
 const n = (s: string | undefined) => { const x = Number(s); return Number.isFinite(x) && x > 0 ? x : NaN }
 
 /** 證交所盤中報價（上市、上櫃都問）。v 是張數，換成股數 */
+/** 證交所 MIS 現價：z（最新成交）常是 "-"；改用第一個大於 0 的最佳買價／賣價（漲停時買一常是 0＝市價單），最後才用昨收 */
+export interface TwQuote { code: string; name: string; t: string; time: string; o: number; h: number; l: number; c: number; prev: number; v: number }
+/** 證交所連不上時的備援：Yahoo（代號.TW 上市／.TWO 上櫃），日期時間換成台北時間 */
+export async function yahooTw(codes: string[], status: number): Promise<TwQuote[]> {
+  const fmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
+  const one = async (sym: string) => {
+    const r = await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/${sym}?interval=1d&range=1d`, { headers: { 'User-Agent': 'Mozilla/5.0' } })
+    const m = ((await r.json().catch(() => null)) as any)?.chart?.result?.[0]?.meta
+    return m?.regularMarketPrice ? m : null
+  }
+  const out: TwQuote[] = []
+  await Promise.all(codes.map(async (code) => {
+    const m = (await one(`${code}.TW`)) ?? (await one(`${code}.TWO`))
+    if (!m) return
+    const p = Object.fromEntries(fmt.formatToParts(new Date(m.regularMarketTime * 1000)).map((x) => [x.type, x.value]))
+    const c = m.regularMarketPrice as number
+    out.push({ code, name: m.longName ?? m.shortName ?? code, t: `${p.year}${p.month}${p.day}`, time: `${p.hour}:${p.minute}:${p.second}`, o: c, h: m.regularMarketDayHigh ?? c, l: m.regularMarketDayLow ?? c, c, prev: m.chartPreviousClose ?? m.previousClose, v: Math.round((m.regularMarketVolume ?? 0) / 1000) })
+  }))
+  if (!out.length) throw new Error(`mis.twse HTTP ${status}`)
+  return out
+}
+
+/** 證交所 MIS 現價：見下 */
+export function misPrice(m: Record<string, string>): number {
+  const z = Number(m.z)
+  if (z > 0) return z
+  const first = (s?: string) => (s ?? '').split('_').map(Number).find((v) => v > 0)
+  return first(m.b) ?? first(m.a) ?? Number(m.y)
+}
+
 export async function twQuotes(codes: string[]): Promise<Map<string, Quote>> {
   const out = new Map<string, Quote>()
   for (let i = 0; i < codes.length; i += 40) {
@@ -107,10 +137,16 @@ export async function twQuotes(codes: string[]): Promise<Map<string, Quote>> {
     if (!r.ok) continue
     const d = (await r.json()) as { msgArray?: Record<string, string>[] }
     for (const m of d.msgArray ?? []) {
-      const c = n(m.z) || n(m.b?.split('_')[0]) || n(m.a?.split('_')[0]) || n(m.y)
+      const c = misPrice(m)
       if (!Number.isFinite(c)) continue
-      out.set(m.c, { code: m.c, d: m.d, c, o: n(m.o) || c, h: n(m.h) || c, l: n(m.l) || c, v: (Number(m.v) || 0) * 1000 })
+      out.set(m.c, { code: m.c, d: m.d, c, o: n(m.o) || c, h: n(m.h) || c, l: n(m.l) || c, v: (Number(m.v) || 0) * 1000, prev: n(m.y) || undefined, time: m.t })
     }
+  }
+  // 證交所沒回來的代號改用 Yahoo（張→股）
+  const miss = codes.filter((c) => !out.has(c))
+  if (miss.length) {
+    const ys = await yahooTw(miss, 0).catch(() => [] as TwQuote[])
+    for (const y of ys) out.set(y.code, { code: y.code, d: y.t, c: y.c, o: y.o, h: y.h, l: y.l, v: y.v * 1000, prev: y.prev, time: y.time })
   }
   return out
 }
@@ -260,7 +296,7 @@ export async function buildMessages(env: IntradayEnv, slot: Slot, date: string):
     const still = entryCandidates(a).find((c) => c.side === x.side)
     const m10 = a.ma[10][a.ma[10].length - 1]
     const mark = still ? (still.tier === 'homerun' ? '✅⚾ 仍符合（全壘打）' : '✅ 仍符合') : '✕ 已不符合'
-    tgt.push(`・${star}${x.code} ${x.name}［${side}］${f(q.c)}（${pct(q.c, x.c)}）${mark}${m10 != null ? `，10 日線 ${f(m10)}` : ''}`)
+    tgt.push(`・${star}${x.code} ${x.name}［${side}］${f(q.c)}（${pct(q.c, q.prev ?? x.c)}）${mark}${m10 != null ? `，10 日線 ${f(m10)}` : ''}`)
   }
   if (tgt.length) lines.push('', ADD_HINT.includes(slot) ? '【符合進場（以目前價格）】' : '【今日重點標的】', ...tgt)
 
