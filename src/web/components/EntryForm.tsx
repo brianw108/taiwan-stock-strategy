@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { newId, useBook } from '../lib/book'
 import type { Dir, Position } from '../lib/paper'
+import { toast } from '../lib/toast'
 
 /** 模擬進場：預設用收盤價、台股 1 張／美股 10 股，可改 */
 export function EntryForm({ market, code, name, dir, price, date, signals, tier, onDone }: {
@@ -25,9 +26,10 @@ export function EntryForm({ market, code, name, dir, price, date, signals, tier,
         <button className="ghost" onClick={onDone}>取消</button>
         <button className={`act ${dir === 'long' ? 'up' : 'down'}`} disabled={!ok} onClick={() => {
           save({ id: newId(), market, code, name, dir, signals, tier, note: note || undefined, updatedAt: '', fills: [{ t: date, kind: 'open', price: Number(px), qty, reason: '模擬進場' }] })
-          // 跳到「模擬」頁並切到這檔的市場
+          // 留在原頁面，只跳出提示，方便接著看下一檔
           try { localStorage.setItem('ssl:sim-mkt', JSON.stringify(market)) } catch { /* 忽略 */ }
-          onDone(); location.hash = '#/sim'
+          onDone()
+          toast(`✓ 已加入模擬：${name} ${dir === 'long' ? '做多' : '放空'} ${lots} ${market === 'tw' ? '張' : '股'} @ ${px}`, ['查看', '#/sim'])
         }}>確認{dir === 'long' ? '做多' : '放空'}</button>
       </div>
     </div>

@@ -4,6 +4,8 @@ import { Loading, SigBadge } from '../components/bits'
 import { EntryForm } from '../components/EntryForm'
 import { dirClass, fmt, loadAlerts, pct, ymd, type AlertItem, type Market } from '../lib/data'
 import { useAsync, useStored } from '../lib/store'
+import { useBook } from '../lib/book'
+import { stats } from '../lib/paper'
 
 /** 今日進場標的：每日收盤後自動篩出、LINE 推播的同一份清單 */
 export function Alerts() {
@@ -36,8 +38,11 @@ export function Alerts() {
 }
 
 function AlertRow({ x, market, date, side, open, onToggle }: { x: AlertItem; market: Market; date: string; side: 'long' | 'short'; open: boolean; onToggle: () => void }) {
+  const { book } = useBook()
+  /** 這檔已經有同方向、還在持倉的模擬部位 */
+  const has = book.positions.some((p) => !p.real && !p.deleted && p.market === market && p.code === x.code && p.dir === side && stats(p).open)
   return (
-    <div className={`alert-row ${x.tier === 'homerun' ? `homerun hr-${x.side}` : ''}`}>
+    <div className={`alert-row ${has ? 'is-sim ' : ''}${x.tier === 'homerun' ? `homerun hr-${x.side}` : ''}`}>
       {x.tier === 'homerun' && <div className="hr-banner">⚾ 全壘打 <small>老王進場 ＋ 100 日線{x.side === 'bull' ? '之上' : '之下'} ＋ {x.side === 'bull' ? 'PPP' : '逆PPP'}</small></div>}
       {x.tier === 'aligned' && <div className="aligned-tag">◎ 大方向同向 <small>100 日線{x.side === 'bull' ? '之上' : '之下'}，尚未排成 {x.side === 'bull' ? 'PPP' : '逆PPP'}</small></div>}
       <a className="alert-main" href={`#/s/${market}/${x.code}`}>
@@ -47,7 +52,7 @@ function AlertRow({ x, market, date, side, open, onToggle }: { x: AlertItem; mar
       <div className="row-tags">{x.ids.map((id) => <SigBadge key={id} id={id} />)}</div>
       <div className="alert-foot">
         <span className="muted">出場參考：5 日線 {fmt(x.ma5)}（減半）・10 日線 {fmt(x.ma10)}（全出）</span>
-        {!open && <button className={`act ghost ${side === 'long' ? 'up' : 'down'}`} onClick={onToggle}>模擬{side === 'long' ? '做多' : '放空'}</button>}
+        {!open && (has ? <button className="act ghost done" onClick={onToggle}>✓ 已模擬・再加一筆</button> : <button className={`act ghost ${side === 'long' ? 'up' : 'down'}`} onClick={onToggle}>模擬{side === 'long' ? '做多' : '放空'}</button>)}
       </div>
       {open && <EntryForm market={market} code={x.code} name={x.name} dir={side} price={x.c} date={date} signals={x.ids} tier={x.tier} onDone={onToggle} />}
     </div>

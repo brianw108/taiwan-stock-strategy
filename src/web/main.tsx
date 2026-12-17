@@ -1,3 +1,4 @@
+import { useToast } from './lib/toast'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Alerts } from './pages/Alerts'
@@ -26,6 +27,7 @@ function App() {
     <>
       <header className="nav">
         <a className="brand" href="#/"><b>好球帶</b><span>相場式 × 老王</span></a>
+        <ToastBar />
         <nav>{NAV.map(([k, name, icon]) => <a key={k} href={`#/${k}`} className={top === k ? 'on' : ''}><i>{icon}</i>{name}</a>)}</nav>
       </header>
       <main>{page}</main>
@@ -40,6 +42,12 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
     .then((r) => { void r.update(); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') void r.update() }) }).catch(() => {}))
   let reloaded = false
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded) { reloaded = true; location.reload() } })
+}
+
+function ToastBar() {
+  const t = useToast()
+  if (!t) return null
+  return <div className="toast" key={t.id}><span>{t.text}</span>{t.link && <a href={t.link[1]}>{t.link[0]}</a>}</div>
 }
 
 createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>)

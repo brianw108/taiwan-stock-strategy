@@ -272,3 +272,9 @@ select:focus, input:focus { border-color: var(--accent); }
 .recent-sig li { display: grid; grid-template-columns: 48px 14px 84px 1fr; align-items: center; gap: 6px; font-size: 14px; }
 .recent-sig .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
 .recent-sig .dot.up { background: var(--up); } .recent-sig .dot.down { background: var(--down); }
+
+/* 底部提示訊息 */
+.toast { position: fixed; left: 50%; bottom: calc(86px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 60; display: flex; align-items: center; justify-content: space-between; gap: 14px; width: min(420px, calc(100vw - 32px)); box-sizing: border-box; padding: 12px 18px; border-radius: 16px; background: #26215C; color: #fff; font-size: 14px; font-weight: 600; box-shadow: 0 8px 24px rgba(38,33,92,.3); animation: toast-in .25s ease-out; }
+.toast a { color: #ffd84d; white-space: nowrap; }
+@keyframes toast-in { from { opacity: 0; transform: translate(-50%, 12px); } }
+.act.done { opacity: .85; }
