@@ -37,7 +37,7 @@ async function main() {
   for (const j of jobs) {
     try {
       const bars = await fetchYahoo(j.yahoo)
-      if (bars.length < 30) throw new Error('too few bars')
+      if (bars.length < 10) throw new Error('too few bars')
       writeJson(j.file, { code: j.code, name: j.name, bars })
       ok++
     } catch {

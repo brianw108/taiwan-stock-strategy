@@ -39,7 +39,7 @@ const alerts: Record<'tw' | 'us', AlertItem[]> = { tw: [], us: [] }
 const ALERT_MIN_LOTS = Number(process.env.ALERT_MIN_LOTS ?? 500)
 
 function summarize(code: string, name: string, mkt: string, raw: RawBar[], lot: number): ScanRow | null {
-  if (raw.length < 30) return null
+  if (raw.length < 10) return null // 新上市股票（例如 ANT）也列入；資料不足的均線先空白
   // 台股用還原價計算均線與訊號（最後一根價格不變）
   const bars = toBars(lot === 1000 ? adjustTw(raw).raw : raw)
   const a = analyze(bars)
