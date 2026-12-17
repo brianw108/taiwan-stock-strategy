@@ -278,3 +278,7 @@ select:focus, input:focus { border-color: var(--accent); }
 .toast a { color: #ffd84d; white-space: nowrap; }
 @keyframes toast-in { from { opacity: 0; transform: translate(-50%, 12px); } }
 .act.done { opacity: .85; }
+
+/* 盤中即時報價標示 */
+.live-tag{display:block;font-size:11px;color:var(--muted,#888);font-weight:500;white-space:nowrap}
+.live-tag.on{color:#16a34a}

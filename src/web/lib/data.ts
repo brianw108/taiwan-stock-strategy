@@ -25,7 +25,7 @@ const cache = new Map<string, Promise<unknown>>()
 function get<T>(path: string): Promise<T> {
   let p = cache.get(path) as Promise<T> | undefined
   if (!p) {
-    p = fetch(`${import.meta.env.BASE_URL}data/${path}`).then((r) => {
+    p = fetch(`${import.meta.env.BASE_URL}data/${path}`, { cache: 'no-cache' }).then((r) => {
       if (!r.ok) throw new Error(`讀不到 ${path}（HTTP ${r.status}）`)
       return r.json() as Promise<T>
     })

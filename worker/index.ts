@@ -10,7 +10,20 @@
 import { misPrice, usQuotes, yahooTw } from './intraday'
 import { CRON_SLOT, CRON_EVERY5, CRON_US, CRON_US_CLOSE, SLOTS, runSlot, slotAt, usSlotAt, type IntradayEnv, type Slot } from './intraday'
 
-export interface Env extends IntradayEnv { BOOK: KVNamespace; BOOK_KEY: string; ALLOW_ORIGIN?: string }
+export interface Env extends IntradayEnv { BOOK: KVNamespace; BOOK_KEY: string; ALLOW_ORIGIN?: string; GH_TOKEN?: string }
+
+/** 每日行情更新：GitHub 自己的排程常延遲數小時，改由 Worker 準時觸發 workflow_dispatch。
+ *  台北 14:30（台股收盤後）與 06:00（美股收盤後），週一至五。 */
+export const CRON_DAILY = ['30 6 * * 1-5', '0 22 * * 1-5']
+async function triggerDaily(env: Env): Promise<string> {
+  if (!env.GH_TOKEN) return 'no GH_TOKEN'
+  const r = await fetch('https://api.github.com/repos/brianw108/taiwan-stock-strategy/actions/workflows/daily.yml/dispatches', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${env.GH_TOKEN}`, Accept: 'application/vnd.github+json', 'User-Agent': 'stock-signal-worker', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ref: 'main' }),
+  })
+  return `dispatch ${r.status}`
+}
 
 const cors = (env: Env, req: Request) => {
   const origin = req.headers.get('Origin') ?? ''
@@ -147,6 +160,7 @@ export default {
     }
   },
   async scheduled(ev: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    if (CRON_DAILY.includes(ev.cron)) { ctx.waitUntil(triggerDaily(env).then((r) => console.log('daily', r))); return }
     const t = new Date(ev.scheduledTime)
     const slot = ev.cron === CRON_EVERY5 ? slotAt(t) : ev.cron === CRON_US || ev.cron === CRON_US_CLOSE ? usSlotAt(t) : CRON_SLOT[ev.cron]
     if (!slot) return

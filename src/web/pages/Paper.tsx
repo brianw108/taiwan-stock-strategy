@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { adjustTw, analyze, DEF, toBars } from '../../engine'
 import { Loading } from '../components/bits'
 import { Insight } from '../components/Insight'
-import { dirClass, fmt, loadScan, loadStock, ymd } from '../lib/data'
+import { dirClass, fmt, loadScan, loadStock, pct, ymd } from '../lib/data'
+import { liveLabel, useLive, type LiveQuote } from '../lib/live'
 import { newId, useBook, useCloudCfg } from '../lib/book'
 import { useStored } from '../lib/store'
 import { exitHint, review, stats, unrealized, type FillKind, type GroupStat, type Position } from '../lib/paper'
@@ -22,7 +23,9 @@ export function Paper({ kind = 'real' }: { kind?: 'real' | 'sim' }) {
   const realized = closed.reduce((s, p) => s + stats(p).realized, 0)
   /** 未實現：持倉中的部位用最新收盤價試算 */
   const scan = useAsync(() => loadScan(mkt), [mkt])
-  const priceOf = (code: string) => scan.data?.rows.find((r) => r.code === code)?.c
+  const lq = useLive(mkt, open.map((p) => p.code))
+  const anyLive = [...lq.values()].some((q) => q.open)
+  const priceOf = (code: string) => lq.get(code)?.c ?? scan.data?.rows.find((r) => r.code === code)?.c
   const unreal = open.reduce((s, p) => { const c = priceOf(p.code); return c == null ? s : s + unrealized(p, c) }, 0)
   /** 美股損益換算台幣：用 open.er-api.com 的最新匯率（每天更新） */
   const fx = useAsync(() => (mkt === 'us' ? fetch('https://open.er-api.com/v6/latest/USD').then((r) => r.json()).then((d) => d.rates.TWD as number) : Promise.resolve(null)), [mkt])
@@ -39,7 +42,7 @@ export function Paper({ kind = 'real' }: { kind?: 'real' | 'sim' }) {
       <CloudBox sync={sync} syncNow={syncNow} />
       <RealForm key={tab + mkt} market={mkt} save={save} sim={tab === 'sim'} />
       <div className="tiles">
-        <div className="tile"><label>未實現損益</label><b className={dirClass(unreal)}>{money(unreal)}</b>{twd(unreal)}<small>持倉中 {open.length} 筆，以最新收盤價試算</small></div>
+        <div className="tile"><label>未實現損益</label><b className={dirClass(unreal)}>{money(unreal)}</b>{twd(unreal)}<small>持倉中 {open.length} 筆，{anyLive ? <span className="live-tag on">● 盤中即時價</span> : '以最新收盤價試算'}</small></div>
         <div className="tile"><label>已實現損益</label><b className={dirClass(realized)}>{money(realized)}</b>{twd(realized)}<small>已賣出 {closed.length} 筆；{mkt === 'tw' ? '新台幣，已扣手續費、證交稅' : '美元，以零手續費計'}</small></div>
         {mkt === 'us' && fx.data && <p className="muted hint" style={{ gridColumn: '1 / -1', margin: 0 }}>匯率 1 美元 ＝ {fx.data.toFixed(2)} 台幣（每日更新）</p>}
         <div className="tile"><label>勝率</label><b>{closed.length ? `${Math.round((wins / closed.length) * 100)}%` : '—'}</b><small>{wins} 勝 {closed.length - wins} 敗</small></div>
@@ -47,7 +50,7 @@ export function Paper({ kind = 'real' }: { kind?: 'real' | 'sim' }) {
 
       <section className="card">
         <h2>持倉 <small className="muted">操作提示依老王規則：跌破 5 日線減半、跌破 10 日線全出、再出進場訊號可加碼（規則提示，非投資建議）</small></h2>
-        {!open.length ? <p className="muted">{tab === 'real' ? '還沒有輸入持股，用上面的表單新增你實際買的股票。' : '還沒有持倉。用上面的表單加入你有興趣的標的，或到「標的」頁按「模擬做多／放空」。'}</p> : <div className="list">{open.map((p) => <OpenRow key={p.id} p={p} save={save} />)}</div>}
+        {!open.length ? <p className="muted">{tab === 'real' ? '還沒有輸入持股，用上面的表單新增你實際買的股票。' : '還沒有持倉。用上面的表單加入你有興趣的標的，或到「標的」頁按「模擬做多／放空」。'}</p> : <div className="list">{open.map((p) => <OpenRow key={p.id} p={p} save={save} q={lq.get(p.code)} />)}</div>}
       </section>
 
       {tab === 'sim' && <ReviewBox closed={closed} market={mkt} />}
@@ -122,9 +125,19 @@ function RealForm({ market, save, sim = false }: { market: 'tw' | 'us'; save: (p
 
 const KIND: Record<FillKind, string> = { open: '進場', add: '加碼', reduce: '減碼', close: '出場' }
 
-function OpenRow({ p, save }: { p: Position; save: (p: Position) => void }) {
+function OpenRow({ p, save, q }: { p: Position; save: (p: Position) => void; q?: LiveQuote }) {
   const file = useAsync(() => loadStock(p.market, p.code), [p.market, p.code])
-  const a = useMemo(() => (file.data ? analyze(toBars(file.data.bars)) : null), [file.data])
+  /** 盤中：把今天的即時價當成最新一根 K 線，均線與操作建議跟著即時重算 */
+  const a = useMemo(() => {
+    if (!file.data) return null
+    const bars = [...file.data.bars]
+    if (q) {
+      const last = bars[bars.length - 1]
+      const bar = [q.t, last[0] === q.t ? last[1] : q.c, Math.max(q.c, last[0] === q.t ? last[2] : q.c), Math.min(q.c, last[0] === q.t ? last[3] : q.c), q.c, last[0] === q.t ? last[5] : 0] as typeof last
+      if (last[0] === q.t) bars[bars.length - 1] = bar; else if (q.t > last[0]) bars.push(bar)
+    }
+    return analyze(toBars(bars))
+  }, [file.data, q?.c, q?.t])
   const s = stats(p)
   const [act, setAct] = useState<FillKind | null>(null)
   const [px, setPx] = useState('')
@@ -151,7 +164,7 @@ function OpenRow({ p, save }: { p: Position; save: (p: Position) => void }) {
     <div className={`pos hint-${hint.level}`}>
       <div className="pos-h">
         <a href={`#/s/${p.market}/${p.code}`} className="row-id"><b>{p.name}</b><span className="muted">{p.code}・<span className={p.dir === 'long' ? 'up' : 'down'}>{p.dir === 'long' ? '做多' : '做空'}</span>・{ymd(s.openedAt)} 進場</span></a>
-        <div className="row-px"><b className={dirClass(u)}>{money(u)}</b><span className="muted">現價 {fmt(price)}／成本 {fmt(s.avg)}・{s.qty.toLocaleString()} 股</span></div>
+        <div className="row-px"><b className={dirClass(u)}>{money(u)}</b><span className="muted">現價 {fmt(price)}{q && <> <span className={dirClass(q.pct)}>{pct(q.pct)}</span></>}／成本 {fmt(s.avg)}・{s.qty.toLocaleString()} 股</span>{q && <small className={`live-tag ${q.open ? 'on' : ''}`}>{liveLabel(q)}</small>}</div>
       </div>
       <p className={`pos-hint ${hint.level}`}>{hint.level === 'all' ? '⚠ ' : hint.level === 'half' ? '△ ' : hint.level === 'add' ? '＋ ' : ''}{hint.text}</p>
       {act ? (

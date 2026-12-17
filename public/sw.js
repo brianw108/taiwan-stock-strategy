@@ -23,7 +23,7 @@ self.addEventListener('fetch', (e) => {
   const isData = url.pathname.includes('/data/')
   if (isData) {
     e.respondWith(
-      fetch(req).then((res) => { if (res.ok) { const copy = res.clone(); caches.open(DATA).then((c) => c.put(req, copy)) } return res })
+      fetch(req, { cache: 'no-cache' }).then((res) => { if (res.ok) { const copy = res.clone(); caches.open(DATA).then((c) => c.put(req, copy)) } return res })
         .catch(() => caches.match(req)),
     )
     return

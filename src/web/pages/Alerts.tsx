@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { ALERT_MAX_OPPOSITE, ALERT_MIN } from '../../engine'
 import { Loading, SigBadge } from '../components/bits'
 import { EntryForm } from '../components/EntryForm'
+import { liveLabel, useLive, type LiveQuote } from '../lib/live'
 import { dirClass, fmt, loadAlerts, pct, ymd, type AlertItem, type Market } from '../lib/data'
 import { useAsync, useStored } from '../lib/store'
 import { useBook } from '../lib/book'
@@ -13,6 +14,7 @@ export function Alerts() {
   const [side, setSide] = useState<'long' | 'short'>('long')
   const [open, setOpen] = useState<string | null>(null)
   const data = useAsync(() => loadAlerts(), [])
+  const lq = useLive(market, data.data?.[market]?.[side]?.map((x) => x.code) ?? [])
   if (!data.data) return <div className="page"><h1>今日進場標的</h1><Loading error={data.error} /></div>
   const m = data.data[market]
   const list = m ? m[side] : []
@@ -30,14 +32,14 @@ export function Alerts() {
       {list.some((x) => x.tier === 'homerun') && <p className="hr-count">⚾ 今天有 {list.filter((x) => x.tier === 'homerun').length} 支全壘打</p>}
       {!list.length ? <div className="empty muted">今天沒有符合條件的{side === 'long' ? '做多' : '做空'}標的。</div> : (
         <div className="list">
-          {list.map((x) => <AlertRow key={x.code} x={x} market={market} date={m!.date} side={side} open={open === x.code} onToggle={() => setOpen(open === x.code ? null : x.code)} />)}
+          {list.map((x) => <AlertRow key={x.code} x={x} market={market} date={m!.date} side={side} q={lq.get(x.code)} open={open === x.code} onToggle={() => setOpen(open === x.code ? null : x.code)} />)}
         </div>
       )}
     </div>
   )
 }
 
-function AlertRow({ x, market, date, side, open, onToggle }: { x: AlertItem; market: Market; date: string; side: 'long' | 'short'; open: boolean; onToggle: () => void }) {
+function AlertRow({ x, market, date, side, q, open, onToggle }: { x: AlertItem; market: Market; date: string; side: 'long' | 'short'; q?: LiveQuote; open: boolean; onToggle: () => void }) {
   const { book } = useBook()
   /** 這檔已經有同方向、還在持倉的模擬部位 */
   const has = book.positions.some((p) => !p.real && !p.deleted && p.market === market && p.code === x.code && p.dir === side && stats(p).open)
@@ -47,7 +49,7 @@ function AlertRow({ x, market, date, side, open, onToggle }: { x: AlertItem; mar
       {x.tier === 'aligned' && <div className="aligned-tag">◎ 大方向同向 <small>100 日線{x.side === 'bull' ? '之上' : '之下'}，尚未排成 {x.side === 'bull' ? 'PPP' : '逆PPP'}</small></div>}
       <a className="alert-main" href={`#/s/${market}/${x.code}`}>
         <div className="row-id"><b>{x.name}</b><span className="muted">{x.code}・{x.mkt}・分數 {x.score}</span></div>
-        <div className={`row-px ${dirClass(x.pct)}`}><b>{fmt(x.c)}</b><span>{pct(x.pct)}</span></div>
+        <div className={`row-px ${dirClass(q?.pct ?? x.pct)}`}><b>{fmt(q?.c ?? x.c)}</b><span>{pct(q?.pct ?? x.pct)}</span>{q && <small className={`live-tag ${q.open ? 'on' : ''}`}>{liveLabel(q)}</small>}</div>
       </a>
       <div className="row-tags">{x.ids.map((id) => <SigBadge key={id} id={id} />)}</div>
       <div className="alert-foot">

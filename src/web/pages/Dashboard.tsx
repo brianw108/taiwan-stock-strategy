@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { liveLabel, useLive, type LiveQuote } from '../lib/live'
 import { CATALOG, DEF, SOURCE_NAME, type Side, type Source } from '../../engine'
 import { ScoreBar, SigBadge, Spark, Loading } from '../components/bits'
 import { dirClass, fmt, loadMeta, loadScan, pct, ymd, type IndexInfo, type Market, type ScanRow } from '../lib/data'
@@ -73,6 +74,8 @@ export function Dashboard() {
     const key = (r: ScanRow) => (sort === 'pct' ? r.pct * (side === 'bull' ? 1 : -1) : sort === 'vr' ? r.vr ?? 0 : side === 'bull' ? r.bull - r.bear : r.bear - r.bull)
     return [...base].sort((a, b) => key(b) - key(a))
   }, [base, sort, side])
+
+  const lq = useLive(market, list.slice(0, Math.min(limit, 50)).map((r) => r.code))
 
   const hits = useMemo(() => {
     const s = q.trim().toLowerCase()
@@ -154,7 +157,7 @@ export function Dashboard() {
           </p>
 
           <div className="list">
-            {list.slice(0, limit).map((r) => <Row key={r.code} r={r} market={market} side={side} />)}
+            {list.slice(0, limit).map((r) => <Row key={r.code} r={r} market={market} side={side} q={lq.get(r.code)} />)}
             {list.length === 0 && (
               <div className="empty muted">
                 {view === 'watch' ? '還沒有自選股。到個股頁按 ☆ 加入。' : view === 'strike' ? '今天沒有符合「正中直球」的標的 —— 相場的原則是壞球不揮棒，沒有就等。可改看「今日訊號」。' : '沒有符合條件的股票，試著放寬篩選。'}
@@ -181,7 +184,8 @@ function IndexCard({ code, v, scanDate }: { code: string; v: IndexInfo; scanDate
   )
 }
 
-function Row({ r, market, side }: { r: ScanRow; market: Market; side: Side }) {
+function Row({ r, market, side, q }: { r: ScanRow; market: Market; side: Side; q?: LiveQuote }) {
+  const c = q?.c ?? r.c, p = q?.pct ?? r.pct
   const sigs = [...r.sig].sort((a, b) => Number(DEF[b[0]]?.side === side) - Number(DEF[a[0]]?.side === side) || a[1] - b[1])
   return (
     <a className={`row ${r.strike ? `strike-${r.strike}` : ''}`} href={`#/s/${market}/${r.code}`}>
@@ -190,7 +194,7 @@ function Row({ r, market, side }: { r: ScanRow; market: Market; side: Side }) {
         <span className="muted">{r.code}・{r.mkt}{r.vr != null && r.vr >= 1.5 ? `・量比 ${r.vr}` : ''}</span>
       </div>
       <Spark data={r.sp} />
-      <div className={`row-px ${dirClass(r.pct)}`}><b>{fmt(r.c)}</b><span>{pct(r.pct)}</span></div>
+      <div className={`row-px ${dirClass(p)}`}><b>{fmt(c)}</b><span>{pct(p)}</span>{q && <small className={`live-tag ${q.open ? 'on' : ''}`}>{liveLabel(q)}</small>}</div>
       <div className="row-tags">
         {r.strike && <span className={`badge strike ${r.strike}`}>正中直球</span>}
         {r.ppp && <span className={`badge ${r.ppp === 'ppp' ? 'bull' : 'bear'} ghost`}>{r.ppp === 'ppp' ? 'PPP' : '逆PPP'}</span>}
