@@ -27,17 +27,17 @@ const PRE: Slot[] = ['open', 'us_open']
 /** 會提示「可加碼」的時段 */
 const ADD_HINT: Slot[] = ['close', 'us_hour']
 /** Cron（UTC）→ 時段 */
-export const CRON_SLOT: Record<string, Slot> = { '50 0 * * 1-5': 'open', '0 4 * * 1-5': 'noon', '15 5 * * 1-5': 'close' }
+export const CRON_SLOT: Record<string, Slot> = { '50 0 * * MON-FRI': 'open', '0 4 * * MON-FRI': 'noon', '15 5 * * MON-FRI': 'close' }
 /** 免費方案排程名額有限：只用一個「每 5 分鐘」排程，依 UTC 時分決定是哪個時段（其餘時間不做事） */
-export const CRON_EVERY5 = '*/5 0-5 * * 1-5'
+export const CRON_EVERY5 = '*/5 0-5 * * MON-FRI'
 const UTC_SLOT: Record<string, Slot> = { '00:50': 'open', '04:00': 'noon', '05:15': 'close', '05:40': 'tw_auto' }
 export function slotAt(t: Date): Slot | undefined {
   return UTC_SLOT[`${String(t.getUTCHours()).padStart(2, '0')}:${String(t.getUTCMinutes()).padStart(2, '0')}`]
 }
 /** 美股排程：UTC 13–15 點每 5 分鐘（涵蓋夏令與冬令的美東 09:15、10:30），依美東時分決定時段 */
-export const CRON_US = '*/5 13-15 * * 1-5'
+export const CRON_US = '*/5 13-15 * * MON-FRI'
 /** 美股收盤後：UTC 20–21 點每 5 分鐘（美東 16:10，夏令／冬令） */
-export const CRON_US_CLOSE = '*/5 20-21 * * 1-5'
+export const CRON_US_CLOSE = '*/5 20-21 * * MON-FRI'
 const ET_SLOT: Record<string, Slot> = { '09:15': 'us_open', '10:30': 'us_hour', '16:10': 'us_auto' }
 function etParts(t: Date): { date: string; hm: string; wd: number } {
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
@@ -262,13 +262,9 @@ export async function buildMessages(env: IntradayEnv, slot: Slot, date: string):
       const again = entryCandidates(a).find((c) => c.side === (p.dir === 'long' ? 'bull' : 'bear'))
       if (again) tail = `\n   ➕ 又出現同向進場訊號${again.tier === 'homerun' ? '（全壘打）' : ''}：可考慮加碼`
     }
-    // 明確的操作結論（依老王規則）：出場／減碼一半／續抱（可加碼）
-    const m5 = a.ma[5][a.ma[5].length - 1]
-    const below5 = m5 != null && (p.dir === 'long' ? price < m5 : price > m5)
-    // 建議用顏色圓點＋【動作】標示（LINE 純文字不能加粗）：🔴 出場 🟠 減碼 🔵 加碼 🟢 續抱
+    // 明確的操作結論（建議規則：一次全出、不減碼）：🔴 出場 🟡 留意 🔵 加碼 🟢 續抱（LINE 純文字不能加粗，用圓點＋【動作】）
     const verdict = ex.out ? `🔴【${p.dir === 'long' ? '出場' : '回補'}】破 10 日線出場線`
-      : ex.breach ? `🟠【減碼一半】收盤仍${p.dir === 'long' ? '在 10 日線下' : '在 10 日線上'}就全出`
-      : below5 ? `🟠【減碼一半】${p.dir === 'long' ? '跌破' : '站上'} 5 日線 ${f(m5!)}，其餘守 10 日線`
+      : ex.breach ? `🟡【留意】越過 10 日線但未達出場線，明天收盤仍${p.dir === 'long' ? '在 10 日線下' : '在 10 日線上'}就全出`
       : tail ? '🔵【可加碼】又出現同向進場訊號'
       : `🟢【續抱】守 10 日線出場線 ${ex.line != null ? f(ex.line) : '—'}`
     const row = `・${tag} ${f(price)}（成本 ${f(s.avg)}，${pnl}）\n   ${verdict}\n   ${ex.text}${tail}`
