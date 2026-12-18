@@ -59,7 +59,7 @@ function Hint({ p }: { p: Position }) {
     return analyze(toBars(p.market === 'tw' ? adjustTw(file.data.bars).raw : file.data.bars))
   }, [file.data, p.market])
   if (!a) return <li><b>{p.name}</b><span className="muted">{file.error ? '讀取失敗' : '計算中…'}</span></li>
-  const h = exitHint(p, a, file.data!.bars.map((b) => b[4])), u = unrealized(p, a.state.close), m10 = a.state.ma[10]
+  const h = exitHint(p, a, (p.market === 'tw' ? adjustTw(file.data!.bars).raw : file.data!.bars).map((b) => b[4])), u = unrealized(p, a.state.close), m10 = a.state.ma[10]
   return (
     <li className="t-hint">
       <div><a href={`#/s/${p.market}/${p.code}`}><b>{p.name}</b></a> <small className="muted">{p.real ? '真實' : '模擬'}・{p.dir === 'long' ? '做多' : '做空'}・收 {fmt(a.state.close)}・10 日線 {fmt(m10)}</small></div>

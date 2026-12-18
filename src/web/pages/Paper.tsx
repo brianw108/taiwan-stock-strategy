@@ -154,7 +154,8 @@ function OpenRow({ p, save, q }: { p: Position; save: (p: Position) => void; q?:
   const last = file.data.bars[file.data.bars.length - 1]
   const price = a.state.close
   const u = unrealized(p, price)
-  const hint = exitHint(p, a, [...file.data.bars.map((b) => b[4]), ...(q && q.t > file.data.bars[file.data.bars.length - 1][0] ? [q.c] : [])])
+  // 前一天收盤要跟均線用同一組（還原後）價格比較
+  const hint = exitHint(p, a, [...(p.market === 'tw' ? adjustTw(file.data.bars).raw : file.data.bars).map((b) => b[4]), ...(q && q.t > file.data.bars[file.data.bars.length - 1][0] ? [q.c] : [])])
   const doFill = (kind: FillKind) => {
     const qty = kind === 'close' ? s.qty : kind === 'reduce' ? Math.max(1, Math.round(s.qty / 2)) : p.fills[0].qty
     const fp = Number(px || price)
