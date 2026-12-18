@@ -235,7 +235,11 @@ export async function buildMessages(env: IntradayEnv, slot: Slot, date: string):
     const nr = await fetch(`${site(env)}data/near.json`, { cf: { cacheTtl: 300 } } as RequestInit).catch(() => null)
     const all = nr?.ok ? ((await nr.json().catch(() => null)) as { tw?: Near[]; us?: Near[] } | null)?.[mkt] ?? [] : []
     const picked = new Set(picks.map((x) => x.code))
-    nearList = all.filter((x) => !picked.has(x.code)).slice(0, 15)
+    // 免費方案每次執行最多 50 個外部請求：持股＋標的每檔要抓報價（美股一檔一次）與日線，剩下的額度才給候選名單
+    const base = new Set([...mine.map((p) => p.code), ...picks.map((x) => x.code)]).size
+    const per = mkt === 'us' ? 2 : 1
+    const room = Math.max(0, Math.floor((40 - base * per - 6) / per))
+    nearList = all.filter((x) => !picked.has(x.code)).slice(0, Math.min(15, room))
   }
   const codes = [...new Set([...mine.map((p) => p.code), ...picks.map((x) => x.code), ...nearList.map((x) => x.code)])]
   const quotes = pre ? new Map<string, Quote>() : mkt === 'tw' ? await twQuotes(codes) : await usQuotes(codes)
