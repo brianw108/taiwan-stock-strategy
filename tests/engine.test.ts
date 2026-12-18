@@ -168,3 +168,16 @@ describe('引擎性質', () => {
     expect(analyze(randomWalk(10)).state.ma[20]).toBeNull()
   })
 })
+
+describe('進場標的：糾結表態放行', () => {
+  it('四線糾結長紅＋100 日線往上，60 日線沒往上也列入；100 日線沒往上就不列', () => {
+    const bars = Array.from({ length: 70 }, (_, i) => bar(i, 100, 100))
+    bars.push(bar(70, 100, 104, 104.2, 99.8, 5000))
+    const a = analyze(bars)
+    const n = a.ma[5].length, rise = Array.from({ length: n }, (_, i) => 50 + i * 0.1), flat = Array.from({ length: n }, () => 50)
+    const mk = (m60: number[], m100: number[]) => ({ ...a, ma: { ...a.ma, 60: m60, 100: m100 }, state: { ...a.state, above100: true, ppp: null } as typeof a.state })
+    expect(a.signals.some((s) => s.id === 'tangle_up' && s.i === n - 1)).toBe(true)
+    expect(entryCandidates(mk(flat, rise)).find((x) => x.side === 'bull')?.tier).toBe('aligned')
+    expect(entryCandidates(mk(rise, flat)).find((x) => x.side === 'bull')).toBeUndefined()
+  })
+})

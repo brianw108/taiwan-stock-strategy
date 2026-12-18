@@ -21,7 +21,7 @@ export function EntryForm({ market, code, name, dir, price, date, signals, tier,
         <label>{market === 'tw' ? '張數' : '股數'}<input inputMode="decimal" value={lots} onChange={(e) => setLots(e.target.value)} /></label>
       </div>
       <input type="text" placeholder="備註（選填），例如：為什麼進場" value={note} onChange={(e) => setNote(e.target.value)} />
-      <p className="muted hint">{market === 'tw' ? '老王建議買雙數張，跌破 5 日線先出一半。' : ''}金額約 {(Number(px) * qty).toLocaleString('en-US', { maximumFractionDigits: 0 })}</p>
+      <p className="muted hint">出場：{dir === 'long' ? '跌破' : '站上'} 10 日線超過 1% 或連兩天就一次全出。金額約 {(Number(px) * qty).toLocaleString('en-US', { maximumFractionDigits: 0 })}</p>
       <div className="entry-act">
         <button className="ghost" onClick={onDone}>取消</button>
         <button className={`act ${dir === 'long' ? 'up' : 'down'}`} disabled={!ok} onClick={() => {

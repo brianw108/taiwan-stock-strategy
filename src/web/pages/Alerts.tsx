@@ -46,14 +46,14 @@ function AlertRow({ x, market, date, side, q, open, onToggle }: { x: AlertItem; 
   return (
     <div className={`alert-row ${has ? 'is-sim ' : ''}${x.tier === 'homerun' ? `homerun hr-${x.side}` : ''}`}>
       {x.tier === 'homerun' && <div className="hr-banner">⚾ 全壘打 <small>老王進場 ＋ 100 日線{x.side === 'bull' ? '之上' : '之下'} ＋ {x.side === 'bull' ? 'PPP' : '逆PPP'}</small></div>}
-      {x.tier === 'aligned' && <div className="aligned-tag">◎ 大方向同向 <small>100 日線{x.side === 'bull' ? '之上' : '之下'}，尚未排成 {x.side === 'bull' ? 'PPP' : '逆PPP'}</small></div>}
+      {x.tier === 'aligned' && <div className="aligned-tag">◎ 大方向同向 <small>100 日線{x.side === 'bull' ? '之上' : '之下'}、60 與 100 日線{x.side === 'bull' ? '往上' : '往下'}，尚未排成 {x.side === 'bull' ? 'PPP' : '逆PPP'}</small></div>}
       <a className="alert-main" href={`#/s/${market}/${x.code}`}>
         <div className="row-id"><b>{x.name}</b><span className="muted">{x.code}・{x.mkt}・分數 {x.score}</span></div>
         <div className={`row-px ${dirClass(q?.pct ?? x.pct)}`}><b>{fmt(q?.c ?? x.c)}</b><span>{pct(q?.pct ?? x.pct)}</span>{q && <small className={`live-tag ${q.open ? 'on' : ''}`}>{liveLabel(q)}</small>}</div>
       </a>
       <div className="row-tags">{x.ids.map((id) => <SigBadge key={id} id={id} />)}</div>
       <div className="alert-foot">
-        <span className="muted">出場參考：5 日線 {fmt(x.ma5)}（減半）・10 日線 {fmt(x.ma10)}（全出）</span>
+        <span className="muted">出場參考：10 日線 {fmt(x.ma10)}，{side === 'long' ? '跌破' : '站上'}超過 1%（{fmt(x.ma10 == null ? null : +(x.ma10 * (side === 'long' ? 0.99 : 1.01)).toFixed(2))}）或連兩天就一次全出</span>
         {!open && (has ? <button className="act ghost done" onClick={onToggle}>✓ 已模擬・再加一筆</button> : <button className={`act ghost ${side === 'long' ? 'up' : 'down'}`} onClick={onToggle}>模擬{side === 'long' ? '做多' : '放空'}</button>)}
       </div>
       {open && <EntryForm market={market} code={x.code} name={x.name} dir={side} price={x.c} date={date} signals={x.ids} tier={x.tier} onDone={onToggle} />}

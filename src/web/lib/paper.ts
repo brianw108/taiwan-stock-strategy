@@ -76,27 +76,34 @@ export function unrealized(p: Position, price: number): number {
   return (p.dir === 'long' ? 1 : -1) * (price - s.avg) * s.qty
 }
 
-export interface ExitHint { level: 'half' | 'all' | 'hold' | 'add'; text: string }
+export interface ExitHint { level: 'warn' | 'all' | 'hold' | 'add'; text: string }
+/** 出場緩衝：越過 10 日線超過 1% 才算（或連續兩天越過） */
+export const EXIT_BUFFER = 0.01
 
 /**
- * 依老王的分批出場規則給提示（用最新收盤，或盤中試算接上的最後一根）：
- *   做多：收盤跌破 10 日線 → 全出；跌破 5 日線 → 賣一半（已減碼過就只提醒守 10 日線）
- *   做空：鏡像（站上 10 日線全回補、站上 5 日線回補一半）
+ * 建議規則的出場提示（用最新收盤，或盤中試算接上的最後一根）：
+ *   做多：收盤低於 10 日線超過 1%，或連續兩天收在 10 日線之下 → 一次全出（不分批）
+ *   做空：鏡像（高於 10 日線超過 1%，或連兩天在 10 日線之上 → 全部回補）
+ *   closes：與 a 同一組 K 線的收盤價，用來判斷前一天是否也越過
  */
-export function exitHint(p: Position, a: Analysis): ExitHint {
-  const { close, ma } = a.state
-  const m5 = ma[5], m10 = ma[10]
-  const reduced = p.fills.some((f) => f.kind === 'reduce')
-  if (m5 == null || m10 == null) return { level: 'hold', text: '資料不足，無法判斷出場線。' }
+export function exitHint(p: Position, a: Analysis, closes: number[] = []): ExitHint {
+  const { close } = a.state
+  const L = a.ma[10].length - 1
+  const m10 = a.ma[10][L], mPrev = a.ma[10][L - 1]
+  if (m10 == null) return { level: 'hold', text: '資料不足，無法判斷出場線。' }
   const long = p.dir === 'long'
-  const brk10 = long ? close < m10 : close > m10
-  const brk5 = long ? close < m5 : close > m5
-  if (brk10) return { level: 'all', text: `${long ? '跌破' : '站上'} 10 日線（${m10.toFixed(2)}）：依規則${long ? '全部出場' : '全部回補'}。` }
-  if (brk5 && !reduced) return { level: 'half', text: `${long ? '跌破' : '站上'} 5 日線（${m5.toFixed(2)}）：依規則先${long ? '賣' : '回補'}一半。` }
-  if (brk5) return { level: 'hold', text: `已減碼；剩餘部位守 10 日線（${m10.toFixed(2)}）。` }
+  const line = long ? m10 * (1 - EXIT_BUFFER) : m10 * (1 + EXIT_BUFFER)
+  const breach = long ? close < m10 : close > m10
+  const deep = long ? close < line : close > line
+  const prevC = closes.length > 1 ? closes[closes.length - 2] : null
+  const prevBreach = mPrev != null && prevC != null && (long ? prevC < mPrev : prevC > mPrev)
+  const act = long ? '全部出場' : '全部回補'
+  if (deep) return { level: 'all', text: `${long ? '跌破' : '站上'} 10 日線（${m10.toFixed(2)}）超過 1%（出場線 ${line.toFixed(2)}）：依規則${act}。` }
+  if (breach && prevBreach) return { level: 'all', text: `連續兩天${long ? '收在' : '收在'} 10 日線（${m10.toFixed(2)}）${long ? '之下' : '之上'}：依規則${act}。` }
+  if (breach) return { level: 'warn', text: `${long ? '跌破' : '站上'} 10 日線（${m10.toFixed(2)}）但未超過 1%：先不動，明天收盤仍${long ? '在線下' : '在線上'}就${act}。` }
   const again = entryCandidates(a).find((c) => c.side === (long ? 'bull' : 'bear'))
-  if (again) return { level: 'add', text: `續抱，且今天又出現同方向進場訊號${again.tier === 'homerun' ? '（全壘打）' : ''}：依規則可考慮加碼，停損守 10 日線（${m10.toFixed(2)}）。` }
-  return { level: 'hold', text: `續抱：${long ? '收在' : '壓在'} 5 日線（${m5.toFixed(2)}）${long ? '之上' : '之下'}。` }
+  if (again) return { level: 'add', text: `續抱，且今天又出現同方向進場訊號${again.tier === 'homerun' ? '（全壘打）' : ''}：依規則可考慮加碼，出場線 ${line.toFixed(2)}。` }
+  return { level: 'hold', text: `續抱：${long ? '收在' : '壓在'} 10 日線（${m10.toFixed(2)}）${long ? '之上' : '之下'}，出場線 ${line.toFixed(2)}。` }
 }
 
 /** 雲端與本機合併：同 id 取 updatedAt 較新的那筆 */

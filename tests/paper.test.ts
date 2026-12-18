@@ -52,3 +52,21 @@ describe('模擬交易', () => {
     expect(r.tier.find((g) => g.label === '⚾ 全壘打')?.win).toBe(1)
   })
 })
+
+describe('出場提示（建議規則：10 日線一次全出＋緩衝）', () => {
+  const an = (close: number, m10: number[], m5 = close + 1): any => ({ ma: { 10: m10, 5: m10.map(() => m5) }, signals: [], state: { close, ma: {} }, score: { bull: 0, bear: 0 } })
+  it('跌破 10 日線未超過 1% → 留意；超過 1% → 全出；連兩天 → 全出；跌破 5 日線不減碼', async () => {
+    const { exitHint } = await import('../src/web/lib/paper')
+    const p = pos()
+    expect(exitHint(p, an(99.5, [100, 100]), [101, 99.5]).level).toBe('warn')
+    expect(exitHint(p, an(98.9, [100, 100]), [101, 98.9]).level).toBe('all')
+    expect(exitHint(p, an(99.5, [100, 100]), [99.8, 99.5]).level).toBe('all')
+    expect(exitHint(p, an(101, [100, 100], 102), [101, 101]).level).toBe('hold')
+  })
+  it('做空鏡像', async () => {
+    const { exitHint } = await import('../src/web/lib/paper')
+    const p = pos({ dir: 'short' })
+    expect(exitHint(p, an(100.5, [100, 100]), [99, 100.5]).level).toBe('warn')
+    expect(exitHint(p, an(101.2, [100, 100]), [99, 101.2]).level).toBe('all')
+  })
+})

@@ -23,7 +23,7 @@ const line = (x: AlertItem) =>
 export function message(label: string, s: NonNullable<Side>): string {
   const part = (title: string, list: AlertItem[]) =>
     list.length ? `【${title}】${list.length} 檔${list.some((x) => x.tier === 'homerun') ? `（全壘打 ${list.filter((x) => x.tier === 'homerun').length}）` : ''}${list.length > TOP ? `，列前 ${TOP}` : ''}\n${list.slice(0, TOP).map(line).join('\n')}` : `【${title}】今天沒有`
-  return [`⚾ 好球帶｜${label} ${ymd(s.date)} 收盤進場訊號`, part('做多', s.long), part('做空', s.short), `⚾💥 全壘打＝老王進場＋相場式 100 日線同側且 PPP 排列\n◎ 大方向同向＝只有 100 日線同側\n${SITE}`].join('\n\n')
+  return [`⚾ 好球帶｜${label} ${ymd(s.date)} 收盤進場訊號`, part('做多', s.long), part('做空', s.short), `只列大方向順向的：100 日線同側，且 60、100 日線同方向走（四線糾結表態只看 100 日線）\n⚾💥 全壘打＝再加上 PPP／逆PPP 排列\n◎ 大方向同向＝尚未排成 PPP\n出場：越過 10 日線超過 1% 或連兩天，一次全出\n${SITE}`].join('\n\n')
 }
 
 async function push(text: string) {

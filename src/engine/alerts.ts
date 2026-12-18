@@ -6,6 +6,7 @@ import type { Analysis, Side } from './types'
  *   主要看老王：今天新觸發 ≥ 1 個老王的進場訊號，且該方向分數 ≥ 40、反方向 < 30。
  *   輔助看相場式的大方向（只看 100 日線與 PPP，不看相場式的進場訊號）：
  *   2026-12 起改用建議規則：收在 100 日線同一側，且 60、100 日線都往同方向走，才列入；
+ *     例外：今天是四線糾結長紅／長黑表態，只要 100 日線同方向走就放行；
  *     全壘打   ＝ 再加上 PPP／逆PPP
  *     大方向同向 ＝ 其餘
  */
@@ -46,7 +47,9 @@ export function entryCandidates(a: Analysis): Candidate[] {
     const dirOk = side === 'bull' ? above100 === true : above100 === false
     const sg = side === 'bull' ? 1 : -1
     const up = (p: 60 | 100) => { const n = a.ma[p][L], o = a.ma[p][L - 10]; return n != null && o != null && sg * (n - o) > 0 }
-    if (!dirOk || !up(60) || !up(100)) continue
+    // 糾結表態放行：今天出現四線糾結長紅／長黑，100 日線同方向走就放行，不必等 60 日線轉向
+    const tangle = ids.includes(side === 'bull' ? 'tangle_up' : 'tangle_down')
+    if (!dirOk || !up(100) || (!up(60) && !tangle)) continue
     const pppOk = side === 'bull' ? ppp === 'ppp' : ppp === 'reverse'
     out.push({ side, tier: pppOk ? 'homerun' : 'aligned', ids, score: mine })
   }

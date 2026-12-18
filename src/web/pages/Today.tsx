@@ -7,7 +7,7 @@ import { exitHint, stats, unrealized, type Position } from '../lib/paper'
 import { useAsync } from '../lib/store'
 
 const money = (v: number) => `${v > 0 ? '+' : ''}${Math.round(v).toLocaleString('zh-TW')}`
-const LEVEL: Record<string, string> = { all: '🔴 出場', half: '🟠 減碼', add: '🟢 可加碼', hold: '⚪ 續抱' }
+const LEVEL: Record<string, string> = { all: '🔴 出場', warn: '🟡 留意', add: '🟢 可加碼', hold: '⚪ 續抱' }
 
 /** 今日重點：每天一張操作重點卡（規則計算結果，非投資建議）；模擬交易紀錄在「模擬」分頁 */
 export function Today() {
@@ -59,7 +59,7 @@ function Hint({ p }: { p: Position }) {
     return analyze(toBars(p.market === 'tw' ? adjustTw(file.data.bars).raw : file.data.bars))
   }, [file.data, p.market])
   if (!a) return <li><b>{p.name}</b><span className="muted">{file.error ? '讀取失敗' : '計算中…'}</span></li>
-  const h = exitHint(p, a), u = unrealized(p, a.state.close), m10 = a.state.ma[10]
+  const h = exitHint(p, a, file.data!.bars.map((b) => b[4])), u = unrealized(p, a.state.close), m10 = a.state.ma[10]
   return (
     <li className="t-hint">
       <div><a href={`#/s/${p.market}/${p.code}`}><b>{p.name}</b></a> <small className="muted">{p.real ? '真實' : '模擬'}・{p.dir === 'long' ? '做多' : '做空'}・收 {fmt(a.state.close)}・10 日線 {fmt(m10)}</small></div>

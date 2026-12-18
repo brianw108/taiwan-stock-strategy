@@ -49,7 +49,7 @@ export function Paper({ kind = 'real' }: { kind?: 'real' | 'sim' }) {
       </div>
 
       <section className="card">
-        <h2>持倉 <small className="muted">操作提示依老王規則：跌破 5 日線減半、跌破 10 日線全出、再出進場訊號可加碼（規則提示，非投資建議）</small></h2>
+        <h2>持倉 <small className="muted">操作提示依建議規則：越過 10 日線超過 1% 或連續兩天就一次全出、再出進場訊號可加碼（規則提示，非投資建議）</small></h2>
         {!open.length ? <p className="muted">{tab === 'real' ? '還沒有輸入持股，用上面的表單新增你實際買的股票。' : '還沒有持倉。用上面的表單加入你有興趣的標的，或到「標的」頁按「模擬做多／放空」。'}</p> : <div className="list">{open.map((p) => <OpenRow key={p.id} p={p} save={save} q={lq.get(p.code)} />)}</div>}
       </section>
 
@@ -136,8 +136,9 @@ function OpenRow({ p, save, q }: { p: Position; save: (p: Position) => void; q?:
       const bar = [q.t, last[0] === q.t ? last[1] : q.c, Math.max(q.c, last[0] === q.t ? last[2] : q.c), Math.min(q.c, last[0] === q.t ? last[3] : q.c), q.c, last[0] === q.t ? last[5] : 0] as typeof last
       if (last[0] === q.t) bars[bars.length - 1] = bar; else if (q.t > last[0]) bars.push(bar)
     }
-    return analyze(toBars(bars))
-  }, [file.data, q?.c, q?.t])
+    const ab = toBars(p.market === 'tw' ? adjustTw(bars).raw : bars)
+    return analyze(ab)
+  }, [file.data, q?.c, q?.t, p.market])
   const s = stats(p)
   const [act, setAct] = useState<FillKind | null>(null)
   const [px, setPx] = useState('')
@@ -153,7 +154,7 @@ function OpenRow({ p, save, q }: { p: Position; save: (p: Position) => void; q?:
   const last = file.data.bars[file.data.bars.length - 1]
   const price = a.state.close
   const u = unrealized(p, price)
-  const hint = exitHint(p, a)
+  const hint = exitHint(p, a, [...file.data.bars.map((b) => b[4]), ...(q && q.t > file.data.bars[file.data.bars.length - 1][0] ? [q.c] : [])])
   const doFill = (kind: FillKind) => {
     const qty = kind === 'close' ? s.qty : kind === 'reduce' ? Math.max(1, Math.round(s.qty / 2)) : p.fills[0].qty
     const fp = Number(px || price)
@@ -166,7 +167,7 @@ function OpenRow({ p, save, q }: { p: Position; save: (p: Position) => void; q?:
         <a href={`#/s/${p.market}/${p.code}`} className="row-id"><b>{p.name}</b><span className="muted">{p.code}・<span className={p.dir === 'long' ? 'up' : 'down'}>{p.dir === 'long' ? '做多' : '做空'}</span>・{ymd(s.openedAt)} 進場</span></a>
         <div className="row-px"><b className={dirClass(u)}>{money(u)}</b><span className="muted">現價 {fmt(price)}{q && <> <span className={dirClass(q.pct)}>{pct(q.pct)}</span></>}／成本 {fmt(s.avg)}・{s.qty.toLocaleString()} 股</span>{q && <small className={`live-tag ${q.open ? 'on' : ''}`}>{liveLabel(q)}</small>}</div>
       </div>
-      <p className={`pos-hint ${hint.level}`}>{hint.level === 'all' ? '⚠ ' : hint.level === 'half' ? '△ ' : hint.level === 'add' ? '＋ ' : ''}{hint.text}</p>
+      <p className={`pos-hint ${hint.level}`}>{hint.level === 'all' ? '⚠ ' : hint.level === 'warn' ? '△ ' : hint.level === 'add' ? '＋ ' : ''}{hint.text}</p>
       {act ? (
         <div className="whatif">
           <input inputMode="decimal" placeholder={`${KIND[act]}價（預設現價 ${fmt(price)}）`} value={px} onChange={(e) => setPx(e.target.value)} />
