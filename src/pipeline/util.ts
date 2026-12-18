@@ -57,3 +57,13 @@ export function taipeiNow(): { ymd: string; hour: number } {
 }
 
 export const round = (v: number, d = 2) => Math.round(v * 10 ** d) / 10 ** d
+
+/**
+ * Yahoo 日線在交易時段內會回傳「今天還沒收完」的盤中 K 線。
+ * 最後一根若屬於目前這個交易時段、且收盤後還不到 10 分鐘，就丟掉，只用已收盤的 K 線算訊號。
+ *   lastTs：最後一根 K 線的時間戳（秒）；regular：Yahoo meta.currentTradingPeriod.regular
+ */
+export function dropUnfinished<T>(bars: T[], lastTs: number | undefined, regular: { start: number; end: number } | undefined, now = Date.now() / 1000): T[] {
+  if (!bars.length || lastTs == null || !regular) return bars
+  return lastTs >= regular.start && now < regular.end + 600 ? bars.slice(0, -1) : bars
+}

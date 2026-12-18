@@ -3,11 +3,11 @@
  * Yahoo 偶爾限流，單檔失敗就保留上次的檔案，不讓整個流程失敗。
  */
 import { join } from 'node:path'
-import { DATA_DIR, fetchJson, round, sleep, writeJson } from './util'
+import { DATA_DIR, dropUnfinished, fetchJson, round, sleep, writeJson } from './util'
 import { INDEXES, US_SYMBOLS } from './us-symbols'
 
 interface YChart {
-  chart: { result?: { timestamp?: number[]; meta: { exchangeTimezoneName?: string }; indicators: { quote: { open: (number | null)[]; high: (number | null)[]; low: (number | null)[]; close: (number | null)[]; volume: (number | null)[] }[] } }[] }
+  chart: { result?: { timestamp?: number[]; meta: { exchangeTimezoneName?: string; currentTradingPeriod?: { regular?: { start: number; end: number } } }; indicators: { quote: { open: (number | null)[]; high: (number | null)[]; low: (number | null)[]; close: (number | null)[]; volume: (number | null)[] }[] } }[] }
 }
 
 async function fetchYahoo(symbol: string) {
@@ -19,12 +19,15 @@ async function fetchYahoo(symbol: string) {
   const q = r.indicators.quote[0]
   const fmt = new Intl.DateTimeFormat('en-CA', { timeZone: r.meta.exchangeTimezoneName ?? 'America/New_York' })
   const bars: [string, number, number, number, number, number][] = []
+  let lastTs: number | undefined
   r.timestamp.forEach((ts, i) => {
     const o = q.open[i], h = q.high[i], l = q.low[i], c = q.close[i]
     if (o == null || h == null || l == null || c == null) return
     bars.push([fmt.format(new Date(ts * 1000)).replace(/-/g, ''), round(o), round(h), round(l), round(c), q.volume[i] ?? 0])
+    lastTs = ts
   })
-  return bars
+  // 盤中執行（例如推上 main 觸發的建置）時，不把還沒收盤的當天 K 線當成收盤
+  return dropUnfinished(bars, lastTs, r.meta.currentTradingPeriod?.regular)
 }
 
 async function main() {

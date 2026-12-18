@@ -181,3 +181,15 @@ describe('進場標的：糾結表態放行', () => {
     expect(entryCandidates(mk(rise, flat)).find((x) => x.side === 'bull')).toBeUndefined()
   })
 })
+
+describe('美股日線：盤中未收盤的 K 線不算', () => {
+  it('交易時段內與收盤後 10 分鐘內丟掉最後一根；收盤後、或最後一根是前一天就保留', async () => {
+    const { dropUnfinished } = await import('../src/pipeline/util')
+    const reg = { start: 1000, end: 24400 }, b = ['d1', 'd2', 'today']
+    expect(dropUnfinished(b, 1000, reg, 2000)).toEqual(['d1', 'd2'])      // 盤中
+    expect(dropUnfinished(b, 1000, reg, 24500)).toEqual(['d1', 'd2'])     // 剛收盤，資料還沒定案
+    expect(dropUnfinished(b, 1000, reg, 25100)).toEqual(b)               // 收盤 10 分鐘後
+    expect(dropUnfinished(b, 500, reg, 2000)).toEqual(b)                 // 最後一根是上個交易日（例如開盤前）
+    expect(dropUnfinished(b, 1000, undefined, 2000)).toEqual(b)
+  })
+})
