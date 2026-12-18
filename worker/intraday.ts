@@ -9,7 +9,7 @@
  * 規則與每日收盤版相同（src/engine 的 entryCandidates、台股還原價 adjustTw）；
  * 出場：10 日線，越過超過 1% 或連續 2 天越過才算，一次全出。
  */
-import { adjustTw, analyze, entryCandidates, toBars, type Analysis, type RawBar } from '../src/engine'
+import { adjustTw, analyze, DEF, entryCandidates, toBars, type Analysis, type RawBar } from '../src/engine'
 import { stats, type Book, type Position } from '../src/web/lib/paper'
 
 export type Slot = 'open' | 'noon' | 'close' | 'us_open' | 'us_hour' | 'tw_auto' | 'us_auto'
@@ -228,7 +228,16 @@ export async function buildMessages(env: IntradayEnv, slot: Slot, date: string):
   const alerts = ar.ok ? ((await ar.json()) as { tw?: Side; us?: Side })[mkt] : undefined
   const picks = alerts ? [...alerts.long, ...alerts.short].sort((x, y) => Number(y.tier === 'homerun') - Number(x.tier === 'homerun')).slice(0, TOP) : []
 
-  const codes = [...new Set([...mine.map((p) => p.code), ...picks.map((x) => x.code)])]
+  // 盤中新全壘打：只在盤中時段檢查前一晚算好的「差一步全壘打」名單
+  type Near = { code: string; name: string; side: 'bull' | 'bear'; score: number; c: number }
+  let nearList: Near[] = []
+  if (!pre) {
+    const nr = await fetch(`${site(env)}data/near.json`, { cf: { cacheTtl: 300 } } as RequestInit).catch(() => null)
+    const all = nr?.ok ? ((await nr.json().catch(() => null)) as { tw?: Near[]; us?: Near[] } | null)?.[mkt] ?? [] : []
+    const picked = new Set(picks.map((x) => x.code))
+    nearList = all.filter((x) => !picked.has(x.code)).slice(0, 15)
+  }
+  const codes = [...new Set([...mine.map((p) => p.code), ...picks.map((x) => x.code), ...nearList.map((x) => x.code)])]
   const quotes = pre ? new Map<string, Quote>() : mkt === 'tw' ? await twQuotes(codes) : await usQuotes(codes)
   // 盤中抓到的報價日期不是今天＝今天沒開盤
   if (!pre && codes.length && ![...quotes.values()].some((q) => q.d === date)) return []
@@ -296,13 +305,29 @@ export async function buildMessages(env: IntradayEnv, slot: Slot, date: string):
   }
   if (tgt.length) lines.push('', ADD_HINT.includes(slot) ? '【符合進場（以目前價格）】' : '【今日重點標的】', ...tgt)
 
+  // ⚡ 盤中新全壘打：昨晚只差老王進場訊號的標的，以目前價格重算後出現訊號且仍是全壘打
+  const fresh: string[] = []
+  for (const x of nearList) {
+    const q = quotes.get(x.code)
+    if (!q || q.d !== date) continue
+    const d = await get(mkt, x.code)
+    if (!d) continue
+    const { a } = analyzeWithLive(mkt, d.raw, q)
+    const hit = entryCandidates(a).find((c) => c.side === x.side && c.tier === 'homerun')
+    if (!hit) continue
+    const m10 = a.ma[10][a.ma[10].length - 1]
+    const names = hit.ids.map((id) => DEF[id]?.name ?? id).join('、')
+    fresh.push(`・⚾ ${x.code} ${x.name}［${x.side === 'bull' ? '多' : '空'}］${f(q.c)}（${pct(q.c, q.prev ?? x.c)}）\n   ${names}${m10 != null ? `，10 日線 ${f(m10)}` : ''}`)
+  }
+  if (fresh.length) lines.push('', '⚡【盤中新全壘打】（昨天還不是，以目前價格算出；收盤前可能變化）', ...fresh)
+
   const out: string[] = []
   if (real.length) {
     const v = realPnl[mkt]
     const sum = `${v >= 0 ? '+' : ''}${Math.round(v).toLocaleString('en-US')} ${mkt === 'us' ? '美元' : '元'}`
     out.push([`💼 我的${mkt === 'us' ? '美股' : '台股'}真實持股｜${head}`, '', ...real, '', `未實現合計：${sum}`, '', '規則提示，非投資建議'].join('\n'))
   }
-  if (hold.length || tgt.length) {
+  if (hold.length || tgt.length || fresh.length) {
     lines.push('', `${site(env)}`, '規則提示，非投資建議')
     out.push(lines.join('\n'))
   }

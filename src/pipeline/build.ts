@@ -35,6 +35,10 @@ export interface AlertItem {
   ma5: number | null; ma10: number | null
 }
 const alerts: Record<'tw' | 'us', AlertItem[]> = { tw: [], us: [] }
+/** 差一步就是全壘打：大方向（100 日線同側、60／100 日線同向走）和 PPP／逆PPP 都到位，只差老王的進場訊號。盤中 Worker 只檢查這份名單 */
+export interface NearItem { code: string; name: string; side: Side; score: number; c: number }
+const near: Record<'tw' | 'us', NearItem[]> = { tw: [], us: [] }
+const NEAR_MAX = 15
 /** 台股均量門檻（張）：太冷門的不通知 */
 const ALERT_MIN_LOTS = Number(process.env.ALERT_MIN_LOTS ?? 500)
 
@@ -50,7 +54,18 @@ function summarize(code: string, name: string, mkt: string, raw: RawBar[], lot: 
   // 槓桿型（代號尾 L、名稱含「正2」）與反向型（尾 R、名稱含「反1」）ETF 不列入進場標的
   const levInv = market === 'tw' && (/^00\d+[LR]$/.test(code) || /正2|反1|反向|槓桿/.test(name))
   if (!levInv && (market === 'us' || vol >= ALERT_MIN_LOTS)) {
-    for (const cd of entryCandidates(a)) {
+    const cds = entryCandidates(a)
+    const L2 = a.ma[5].length - 1
+    for (const side of ['bull', 'bear'] as Side[]) {
+      if (cds.some((c) => c.side === side)) continue
+      const sg = side === 'bull' ? 1 : -1
+      const up = (n: 60 | 100) => { const x = a.ma[n][L2], o = a.ma[n][L2 - 10]; return x != null && o != null && sg * (x - o) > 0 }
+      const dirOk = side === 'bull' ? a.state.above100 === true : a.state.above100 === false
+      const pppOk = side === 'bull' ? a.state.ppp === 'ppp' : a.state.ppp === 'reverse'
+      const mine = side === 'bull' ? a.score.bull : a.score.bear, opp = side === 'bull' ? a.score.bear : a.score.bull
+      if (dirOk && pppOk && up(60) && up(100) && opp < 30) near[market].push({ code, name, side, score: mine, c: a.state.close })
+    }
+    for (const cd of cds) {
       alerts[market].push({
         code, name, mkt, c: a.state.close, pct: round(a.state.chgPct), vol, ...cd,
         ma5: a.state.ma[5] == null ? null : round(a.state.ma[5]!), ma10: a.state.ma[10] == null ? null : round(a.state.ma[10]!),
@@ -147,6 +162,9 @@ writeJson(join(OUT_DIR, 'alerts.json'), {
   tw: tw ? { date: tw.date, long: rank(alerts.tw.filter((x) => x.side === 'bull')), short: rank(alerts.tw.filter((x) => x.side === 'bear')) } : null,
   us: us ? { date: us.date, long: rank(alerts.us.filter((x) => x.side === 'bull')), short: rank(alerts.us.filter((x) => x.side === 'bear')) } : null,
 })
+// 差一步全壘打名單：分數高的優先，每個市場最多 NEAR_MAX 檔（Worker 每次執行能抓的檔案有限）
+const topNear = (x: NearItem[]) => x.sort((p, q) => q.score - p.score).slice(0, NEAR_MAX)
+writeJson(join(OUT_DIR, 'near.json'), { tw: topNear(near.tw), us: topNear(near.us) })
 writeJson(join(OUT_DIR, 'meta.json'), { generatedAt: new Date().toISOString(), tw, us, index })
 console.log('build 完成', JSON.stringify({ tw, us, index: Object.keys(index) }))
 if (!tw && !us) { console.error('沒有任何行情資料，請先執行 npm run data:fetch'); process.exit(1) }
