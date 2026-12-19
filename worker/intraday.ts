@@ -391,9 +391,14 @@ export async function autoTrade(env: IntradayEnv, slot: Slot, date: string, dry:
     notes.set(p.id, `🤖 自動加碼：以 ${f(q.c)} 加碼 ${unit.toLocaleString('en-US')} 股（第 ${adds.length + 1} 次，${again.tier === 'homerun' ? '全壘打' : '進場訊號'}），停損守 10 日線出場線 ${ex.line != null ? f(ex.line) : '—'}`)
   }
   if (!changed.size) return { book, notes }
-  const next: Book = { positions: book.positions.map((p) => changed.get(p.id) ?? p), updatedAt: now }
+  const next = applyChanges(book, changed, now)
   if (!dry) await env.BOOK.put('book', JSON.stringify(next))
   return { book: next, notes }
+}
+
+/** 把自動交易改過的部位寫回帳本；帳本的其他欄位（例如自選清單 watch）原樣保留 */
+export function applyChanges(book: Book, changed: Map<string, Position>, now: string): Book {
+  return { ...book, positions: book.positions.map((p) => changed.get(p.id) ?? p), updatedAt: now }
 }
 
 /** 某段（真實／模擬）目前沒有持股、今天也沒平倉時的合計列 */

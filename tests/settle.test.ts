@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { noHoldingLine, realizedToday, todayPnl } from '../worker/intraday'
+import { applyChanges, noHoldingLine, realizedToday, todayPnl } from '../worker/intraday'
 import { stats, type Position } from '../src/web/lib/paper'
 
 const pos = (dir: 'long' | 'short', fills: Position['fills'], market: 'tw' | 'us' = 'us'): Position =>
@@ -43,5 +43,17 @@ describe('收盤結算', () => {
   it('沒有持股時仍顯示累計已實現（美元／元、正負號與千分位）', () => {
     expect(noHoldingLine('💼 真實持股', 621.76, 'us')).toBe('💼 真實持股：目前無持股｜累計已實現 +622（美元）')
     expect(noHoldingLine('🧪 模擬部位', -41167.4, 'tw')).toBe('🧪 模擬部位：目前無持股｜累計已實現 -41,167（元）')
+  })
+
+  it('自動交易寫回帳本時保留其他欄位（例如自選清單 watch）', () => {
+    const a = pos('long', [{ t: '20261210', kind: 'open', price: 100, qty: 10, reason: '' }])
+    const b = { ...a, id: 'y' }
+    const book = { positions: [a, b], updatedAt: 'old', watch: [{ key: 'tw:2330', at: '2026-12-19T00:00:00Z' }] }
+    const closed = { ...a, fills: [...a.fills, { t: '20261218', kind: 'close' as const, price: 110, qty: 10, reason: '自動' }] }
+    const next = applyChanges(book, new Map([['x', closed]]), 'now') as typeof book
+    expect(next.watch).toEqual(book.watch)
+    expect(next.updatedAt).toBe('now')
+    expect(next.positions[0]).toBe(closed)
+    expect(next.positions[1]).toBe(b)
   })
 })
