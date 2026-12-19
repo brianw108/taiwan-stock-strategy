@@ -347,16 +347,18 @@ export const MAX_ADDS = 3
  *   加碼：沒出場、今天又出現同方向進場訊號 → 以收盤價加碼一單位（＝最初進場股數），一天最多一次、每筆最多 3 次
  * 會把結果寫回雲端帳本（updatedAt 更新，各裝置同步時會拿到），並回傳通知訊息。
  */
-export async function autoTrade(env: IntradayEnv, slot: Slot, date: string, dry: boolean): Promise<string[]> {
+export interface AutoResult { book: Book | null; notes: Map<string, string> }
+export async function autoTrade(env: IntradayEnv, slot: Slot, date: string, dry: boolean): Promise<AutoResult> {
   const mkt = slotMarket(slot)
   const book = await env.BOOK.get<Book>('book', 'json')
-  if (!book) return []
+  const empty = { book, notes: new Map<string, string>() }
+  if (!book) return empty
   const sims = book.positions.filter((p) => !p.deleted && !p.real && p.market === mkt && Array.isArray(p.fills) && stats(p).open)
-  if (!sims.length) return []
+  if (!sims.length) return empty
   const quotes = mkt === 'tw' ? await twQuotes(sims.map((p) => p.code)) : await usQuotes(sims.map((p) => p.code))
-  if (![...quotes.values()].some((q) => q.d === date)) return []
+  if (![...quotes.values()].some((q) => q.d === date)) return empty
   const now = new Date().toISOString()
-  const done: string[] = []
+  const notes = new Map<string, string>()
   const changed = new Map<string, Position>()
   for (const p of sims) {
     const q = quotes.get(p.code)
@@ -371,7 +373,7 @@ export async function autoTrade(env: IntradayEnv, slot: Slot, date: string, dry:
     if (ex.out && p.fills[0]?.t !== date) {
       const pnl = (long ? 1 : -1) * (q.c - s.avg) * s.qty
       changed.set(p.id, { ...p, updatedAt: now, fills: [...p.fills, { t: date, kind: 'close', price: q.c, qty: s.qty, reason: `自動：${ex.text.replace(/^⛔ /, '')}` }] })
-      done.push(`⛔ ${tag} 以 ${f(q.c)} ${long ? '全部出場' : '全部回補'} ${s.qty.toLocaleString('en-US')} 股（成本 ${f(s.avg)}，約 ${pnl >= 0 ? '+' : ''}${Math.round(pnl).toLocaleString('en-US')}${mkt === 'us' ? ' 美元' : ' 元'}，未扣成本）`)
+      notes.set(p.id, `🤖 自動${long ? '出場' : '回補'}：以 ${f(q.c)} ${long ? '全部出場' : '全部回補'} ${s.qty.toLocaleString('en-US')} 股（成本 ${f(s.avg)}，約 ${pnl >= 0 ? '+' : ''}${Math.round(pnl).toLocaleString('en-US')}${mkt === 'us' ? ' 美元' : ' 元'}，未扣成本）`)
       continue
     }
     const adds = p.fills.filter((x) => x.kind === 'add')
@@ -380,14 +382,98 @@ export async function autoTrade(env: IntradayEnv, slot: Slot, date: string, dry:
     if (!again) continue
     const unit = p.fills.find((x) => x.kind === 'open')?.qty ?? s.qty
     changed.set(p.id, { ...p, updatedAt: now, fills: [...p.fills, { t: date, kind: 'add', price: q.c, qty: unit, reason: `自動加碼：又出現同向進場訊號${again.tier === 'homerun' ? '（全壘打）' : ''}` }] })
-    done.push(`➕ ${tag} 以 ${f(q.c)} 加碼 ${unit.toLocaleString('en-US')} 股（第 ${adds.length + 1} 次，${again.tier === 'homerun' ? '全壘打' : '進場訊號'}），停損守 10 日線出場線 ${ex.line != null ? f(ex.line) : '—'}`)
+    notes.set(p.id, `🤖 自動加碼：以 ${f(q.c)} 加碼 ${unit.toLocaleString('en-US')} 股（第 ${adds.length + 1} 次，${again.tier === 'homerun' ? '全壘打' : '進場訊號'}），停損守 10 日線出場線 ${ex.line != null ? f(ex.line) : '—'}`)
   }
-  if (!done.length) return []
-  if (!dry) {
-    const next: Book = { positions: book.positions.map((p) => changed.get(p.id) ?? p), updatedAt: now }
-    await env.BOOK.put('book', JSON.stringify(next))
+  if (!changed.size) return { book, notes }
+  const next: Book = { positions: book.positions.map((p) => changed.get(p.id) ?? p), updatedAt: now }
+  if (!dry) await env.BOOK.put('book', JSON.stringify(next))
+  return { book: next, notes }
+}
+
+/** 某部位今天實現的損益（已扣手續費與稅）：全部成交的已實現 − 今天以前成交的已實現 */
+export function realizedToday(p: Position, date: string): number {
+  return stats(p).realized - stats({ ...p, fills: p.fills.filter((x) => x.t < date) }).realized
+}
+
+/** 今日損益：今天以前就持有的股數用（收盤 − 昨收），今天進場／加碼的用（收盤 − 成交價）；做空反向 */
+export function todayPnl(p: Position, date: string, close: number, prev: number | undefined): number {
+  const sg = p.dir === 'long' ? 1 : -1
+  const before = stats({ ...p, fills: p.fills.filter((x) => x.t < date) }).qty
+  const held = Math.min(before, stats(p).qty)
+  let v = prev != null && Number.isFinite(prev) ? sg * (close - prev) * held : 0
+  for (const x of p.fills) if (x.t === date && (x.kind === 'open' || x.kind === 'add')) v += sg * (close - x.price) * x.qty
+  return v
+}
+
+const money = (v: number, mkt: 'tw' | 'us') => `${v >= 0 ? '+' : '-'}${Math.abs(Math.round(v)).toLocaleString('en-US')}`
+
+/**
+ * 收盤結算（tw_auto 13:40、us_auto 美東 16:10）：先跑模擬自動出場／加碼，再一定發一則結算，
+ * 列真實持股與模擬部位的收盤價、今日損益、未實現、今日已實現、累計已實現；自動交易結果併在該部位底下。
+ */
+export async function settle(env: IntradayEnv, slot: Slot, date: string, dry: boolean): Promise<string[]> {
+  const mkt = slotMarket(slot)
+  const unit = mkt === 'us' ? '美元' : '元'
+  const { book, notes } = await autoTrade(env, slot, date, dry)
+  if (!book) return []
+  const all = book.positions.filter((p) => !p.deleted && p.market === mkt && Array.isArray(p.fills) && p.fills.length)
+  const show = all.filter((p) => stats(p).open || p.fills.some((x) => x.t === date && (x.kind === 'close' || x.kind === 'reduce')))
+  if (!show.length) return []
+  const codes = [...new Set(show.map((p) => p.code))]
+  const quotes = mkt === 'tw' ? await twQuotes(codes) : await usQuotes(codes)
+  if (![...quotes.values()].some((q) => q.d === date)) return []
+  const early = [...quotes.values()].filter((q) => q.d === date && q.time && q.time.slice(0, 5) < (mkt === 'tw' ? '13:30' : '16:00')).map((q) => q.time!.slice(0, 5)).sort()[0]
+
+  const section = async (real: boolean) => {
+    const rows: string[] = []
+    let day = 0, un = 0, rToday = 0
+    for (const p of show.filter((x) => !!x.real === real)) {
+      const s = stats(p)
+      const q = quotes.get(p.code)
+      const tag = `${p.code} ${p.name}${p.dir === 'short' ? '（空）' : ''}`
+      const rt = realizedToday(p, date)
+      rToday += rt
+      if (!s.open) {
+        rows.push(`・${tag} 今天已${p.dir === 'long' ? '出場' : '回補'}，已實現 ${money(rt, mkt)} ${unit}${notes.get(p.id) ? `\n   ${notes.get(p.id)}` : ''}`)
+        continue
+      }
+      if (!q || q.d !== date) { rows.push(`・${tag} 抓不到今天收盤價`); continue }
+      const d = await loadRaw(env, mkt, p.code)
+      const td = todayPnl(p, date, q.c, q.prev)
+      const u = (p.dir === 'long' ? 1 : -1) * (q.c - s.avg) * s.qty
+      day += td; un += u
+      const dayPct = q.prev ? ` ${pct(q.c, q.prev)}` : ''
+      const uPct = p.dir === 'long' ? pct(q.c, s.avg) : pct(s.avg, q.c)
+      let verdict = ''
+      if (d) {
+        const { a, closes } = analyzeWithLive(mkt, d.raw, q)
+        const ex = exitCheck(a, closes, p.dir)
+        const again = !ex.out && entryCandidates(a).some((c) => c.side === (p.dir === 'long' ? 'bull' : 'bear'))
+        verdict = ex.out ? `🔴【${p.dir === 'long' ? '出場' : '回補'}】破 10 日線出場線`
+          : ex.breach ? `🟡【留意】越過 10 日線但未達出場線，明天收盤仍${p.dir === 'long' ? '在 10 日線下' : '在 10 日線上'}就全出`
+          : again ? '🔵【可加碼】又出現同向進場訊號'
+          : `🟢【續抱】守 10 日線出場線 ${ex.line != null ? f(ex.line) : '—'}`
+      }
+      rows.push([
+        `・${tag} 收盤 ${f(q.c)}（今日${dayPct || ' —'}）`,
+        `   ${s.qty.toLocaleString('en-US')} 股，成本 ${f(s.avg)}`,
+        `   今日 ${money(td, mkt)}｜未實現 ${money(u, mkt)}（${uPct}）`,
+        ...(verdict ? [`   ${verdict}`] : []),
+        ...(notes.get(p.id) ? [`   ${notes.get(p.id)}`] : []),
+      ].join('\n'))
+    }
+    const cum = all.filter((x) => !!x.real === real).reduce((t, x) => t + stats(x).realized, 0)
+    return { rows, sum: `今日 ${money(day, mkt)}｜未實現 ${money(un, mkt)}｜今日已實現 ${money(rToday, mkt)}｜累計已實現 ${money(cum, mkt)}（${unit}）` }
   }
-  return [[`🤖 模擬交易自動執行｜${SLOT_NAME[slot]}（${date.slice(4, 6)}/${date.slice(6)}）`, '', ...done, '', `${site(env)}#/paper`, '只動模擬部位；規則提示，非投資建議'].join('\n')]
+
+  const R = await section(true)
+  const S = await section(false)
+  const lines = [`📊 好球帶｜${mkt === 'tw' ? '台股' : '美股'}收盤結算（${date.slice(4, 6)}/${date.slice(6)}）`]
+  if (early) lines.push(`（部分報價時間 ${early}，可能不是最終收盤價）`)
+  if (R.rows.length) lines.push('', '💼 真實持股', ...R.rows, '', `真實持股合計：${R.sum}`)
+  if (S.rows.length) lines.push('', '🧪 模擬部位', ...S.rows, '', `模擬合計：${S.sum}`)
+  lines.push('', '已實現已扣手續費與稅', '規則提示，非投資建議')
+  return [lines.join('\n')]
 }
 
 export async function pushLine(env: IntradayEnv, texts: string[]): Promise<'sent' | 'skipped'> {
@@ -413,8 +499,8 @@ export async function runSlot(env: IntradayEnv, slot: Slot, opts: { now?: Date; 
   const key = `pushed:${date}:${slot}`
   if (!opts.dry && (await env.BOOK.get(key))) return { status: '今天這個時段已推過' }
   if (AUTO.includes(slot)) {
-    const messages = await autoTrade(env, slot, date, !!opts.dry)
-    if (!messages.length) return { status: '沒有需要自動處理的模擬部位', messages }
+    const messages = await settle(env, slot, date, !!opts.dry)
+    if (!messages.length) return { status: '這個市場沒有持股、今天也沒有平倉（或今天沒開盤），不推', messages }
     if (opts.dry) return { status: 'dry-run（帳本未修改）', messages }
     const r = await pushLine(env, messages)
     await env.BOOK.put(key, '1', { expirationTtl: 3 * 86400 })

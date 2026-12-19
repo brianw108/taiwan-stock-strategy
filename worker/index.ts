@@ -137,7 +137,10 @@ export default {
         if (!authorized(req, env)) return json({ error: '密語錯誤' }, 401, h)
         const slot = url.searchParams.get('slot') as Slot
         if (!SLOTS.includes(slot)) return json({ error: `slot 要是 ${SLOTS.join('、')}` }, 400, h)
-        return json(await runSlot(env, slot, { dry: url.searchParams.get('send') !== '1' }), 200, h)
+        const dry = url.searchParams.get('send') !== '1'
+        // 試跑可指定時間（at=ISO），例如週末重跑週五的收盤結算；真的推送一律用現在時間
+        const at = dry && url.searchParams.get('at') ? new Date(url.searchParams.get('at')!) : undefined
+        return json(await runSlot(env, slot, { dry, now: at && !isNaN(at.getTime()) ? at : undefined }), 200, h)
       }
       if (url.pathname === '/book') {
         if (!authorized(req, env)) return json({ error: '密語錯誤' }, 401, h)
