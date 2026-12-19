@@ -1,6 +1,6 @@
 /** 模擬交易帳本：存本機，設定了雲端（Cloudflare Worker）就自動雙向同步 */
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
-import { emptyBook, merge, type Book, type Position } from './paper'
+import { emptyBook, merge, setWatched, watchKeys, type Book, type Position } from './paper'
 
 export interface CloudCfg { url: string; key: string }
 
@@ -54,6 +54,15 @@ export function useCloudCfg(): [CloudCfg, typeof setCfgNow] {
 /** 全 App 共用一份帳本，寫入立即存進 localStorage（不等畫面更新，切頁也不會遺失） */
 const KEY = 'ssl:paper'
 let current: Book = (() => { try { const s = localStorage.getItem(KEY); return s ? (JSON.parse(s) as Book) : emptyBook() } catch { return emptyBook() } })()
+/** 舊版自選存在這台裝置的 localStorage（ssl:watch）：第一次載入時搬進帳本，之後跟著雲端同步 */
+try {
+  if (!current.watch) {
+    const old = JSON.parse(localStorage.getItem('ssl:watch') ?? '[]') as unknown
+    const keys = Array.isArray(old) ? old.filter((k): k is string => typeof k === 'string') : []
+    current = { ...current, watch: keys.map((key, i) => ({ key, at: new Date((keys.length - i) * 1000).toISOString() })) }
+    localStorage.setItem(KEY, JSON.stringify(current))
+  }
+} catch { /* 忽略 */ }
 const subs = new Set<() => void>()
 function setBook(next: Book | ((b: Book) => Book)) {
   current = typeof next === 'function' ? next(current) : next
@@ -98,6 +107,17 @@ export function useBook() {
   }, [syncNow])
 
   return { book, save, sync, syncNow }
+}
+
+/** 自選清單（跟帳本一起同步到雲端，手機電腦共用） */
+export function useWatch(): [string[], (key: string, on: boolean) => void] {
+  const { book, syncNow } = useBook()
+  const keys = watchKeys(book)
+  const set = useCallback((key: string, on: boolean) => {
+    setBook((b) => setWatched(b, key, on))
+    setTimeout(() => void syncNow(), 50)
+  }, [syncNow])
+  return [keys, set]
 }
 
 export const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`

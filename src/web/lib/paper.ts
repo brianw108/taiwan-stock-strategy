@@ -26,7 +26,29 @@ export interface Position {
   /** 最後修改時間（雲端同步用，ISO） */
   updatedAt: string
 }
-export interface Book { positions: Position[]; updatedAt: string }
+/** 自選標的（雲端同步）：key＝「tw:2330」；移除用軟刪除，避免合併時又被別台裝置加回來 */
+export interface WatchItem { key: string; at: string; deleted?: boolean }
+export interface Book { positions: Position[]; updatedAt: string; watch?: WatchItem[] }
+
+/** 自選清單合併：同一檔取時間較新的那筆（含刪除） */
+export function mergeWatch(a?: WatchItem[], b?: WatchItem[]): WatchItem[] | undefined {
+  if (!a && !b) return undefined
+  const m = new Map<string, WatchItem>()
+  for (const x of [...(a ?? []), ...(b ?? [])]) {
+    if (!x || typeof x.key !== 'string' || typeof x.at !== 'string') continue
+    const old = m.get(x.key)
+    if (!old || old.at < x.at) m.set(x.key, x)
+  }
+  return [...m.values()]
+}
+/** 目前的自選（新加入的在前） */
+export const watchKeys = (b: Book): string[] =>
+  (b.watch ?? []).filter((x) => !x.deleted).sort((x, y) => y.at.localeCompare(x.at)).map((x) => x.key)
+/** 加入或移除一檔自選 */
+export function setWatched(b: Book, key: string, on: boolean, now = new Date().toISOString()): Book {
+  const rest = (b.watch ?? []).filter((x) => x.key !== key)
+  return { ...b, watch: [...rest, on ? { key, at: now } : { key, at: now, deleted: true }] }
+}
 
 export const emptyBook = (): Book => ({ positions: [], updatedAt: new Date(0).toISOString() })
 
@@ -115,7 +137,8 @@ export function merge(a: Book, b: Book): Book {
     if (!old || old.updatedAt < p.updatedAt) m.set(p.id, p)
   }
   const positions = [...m.values()].sort((x, y) => (y.fills[0]?.t ?? '').localeCompare(x.fills[0]?.t ?? ''))
-  return { positions, updatedAt: a.updatedAt > b.updatedAt ? a.updatedAt : b.updatedAt }
+  const watch = mergeWatch(a.watch, b.watch)
+  return { positions, updatedAt: a.updatedAt > b.updatedAt ? a.updatedAt : b.updatedAt, ...(watch ? { watch } : {}) }
 }
 
 /* ───────── 復盤統計 ───────── */

@@ -3,6 +3,7 @@ import { liveLabel, useLive, type LiveQuote } from '../lib/live'
 import { CATALOG, DEF, SOURCE_NAME, type Side, type Source } from '../../engine'
 import { ScoreBar, SigBadge, Spark, Loading } from '../components/bits'
 import { dirClass, fmt, loadMeta, loadScan, pct, ymd, type IndexInfo, type Market, type ScanRow } from '../lib/data'
+import { useWatch } from '../lib/book'
 import { useAsync, useStored } from '../lib/store'
 
 type View = 'strike' | 'signal' | 'trend' | 'watch' | 'all'
@@ -25,7 +26,7 @@ export function Dashboard() {
   const [sort, setSort] = useState<'score' | 'pct' | 'vr'>('score')
   const [q, setQ] = useState('')
   const [limit, setLimit] = useState(60)
-  const [watch] = useStored<string[]>('watch', [])
+  const [watch] = useWatch()
   const scan = useAsync(() => loadScan(market), [market])
   const meta = useAsync(loadMeta, [])
 

@@ -3,6 +3,7 @@ import { analyze, DEF, DEFAULT_PARAMS, SOURCE_NAME, toBars, type Analysis, type 
 import { Chart, MA_COLOR } from '../components/Chart'
 import { Loading, ScoreBar, ScoreRing } from '../components/bits'
 import { dirClass, fmt, loadStock, pct, type Market } from '../lib/data'
+import { useWatch } from '../lib/book'
 import { useAsync, useStored } from '../lib/store'
 
 const ALL_MA: MaPeriod[] = [5, 10, 20, 60, 100]
@@ -15,7 +16,7 @@ export function Stock({ market, code }: { market: Market | 'index'; code: string
   const [showLevels] = useStored('levels2', false)
   const [span, setSpan] = useStored('span', 120)
   const [params, setParams] = useStored<Params>('params', DEFAULT_PARAMS)
-  const [watch, setWatch] = useStored<string[]>('watch', [])
+  const [watch, setWatched] = useWatch()
   const [whatIf, setWhatIf] = useState('')
   const [focus, setFocus] = useState<string | null>(null)
   const [open, setOpen] = useState<string | null>(null)
@@ -50,7 +51,7 @@ export function Stock({ market, code }: { market: Market | 'index'; code: string
           <div className={`px ${dirClass(s.chg)}`}><b>{fmt(s.close)}</b> {s.chg > 0 ? '▲' : s.chg < 0 ? '▼' : ''}{fmt(Math.abs(s.chg))}（{pct(s.chgPct)}）{trialOn && <em className="trial">試算中</em>}</div>
         </div>
         {market !== 'index' && <a className="btn" href={`#/replay/${market}/${code}`}>練習回放</a>}
-        {market !== 'index' && <button className={`star ${starred ? 'on' : ''}`} onClick={() => setWatch(toggle(watch, key))} title="加入自選">{starred ? '★' : '☆'}</button>}
+        {market !== 'index' && <button className={`star ${starred ? 'on' : ''}`} onClick={() => setWatched(key, !starred)} title="加入自選">{starred ? '★' : '☆'}</button>}
       </div>
 
       <section className="card">

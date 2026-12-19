@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { merge, review, stats, unrealized, type Book, type Position } from '../src/web/lib/paper'
+import { merge, mergeWatch, review, setWatched, stats, unrealized, watchKeys, type Book, type Position, type WatchItem } from '../src/web/lib/paper'
 
 const pos = (over: Partial<Position> = {}): Position => ({
   id: 'a', market: 'us', code: 'AAPL', name: 'Apple', dir: 'long', signals: [], updatedAt: '2026-12-01T00:00:00Z',
@@ -68,5 +68,29 @@ describe('出場提示（建議規則：10 日線一次全出＋緩衝）', () =
     const p = pos({ dir: 'short' })
     expect(exitHint(p, an(100.5, [100, 100]), [99, 100.5]).level).toBe('warn')
     expect(exitHint(p, an(101.2, [100, 100]), [99, 101.2]).level).toBe('all')
+  })
+})
+
+describe('自選清單雲端同步', () => {
+  const base = (watch?: WatchItem[]): Book => ({ positions: [], updatedAt: '2026-01-01T00:00:00Z', ...(watch ? { watch } : {}) })
+  it('兩台裝置各自加入的都會保留，新加入的排前面', () => {
+    const a = setWatched(base([]), 'tw:2330', true, '2026-12-19T01:00:00Z')
+    const b = setWatched(base([]), 'us:NVDA', true, '2026-12-19T02:00:00Z')
+    expect(watchKeys(merge(a, b))).toEqual(['us:NVDA', 'tw:2330'])
+  })
+  it('一台移除後，另一台的舊紀錄不會把它加回來', () => {
+    const phone = setWatched(base([]), 'tw:2330', true, '2026-12-19T01:00:00Z')
+    const pc = setWatched(phone, 'tw:2330', false, '2026-12-19T03:00:00Z')
+    expect(watchKeys(merge(phone, pc))).toEqual([])
+    expect(watchKeys(merge(pc, phone))).toEqual([])
+    // 之後再加回來：時間更新，就以加回來為準
+    const again = setWatched(pc, 'tw:2330', true, '2026-12-19T05:00:00Z')
+    expect(watchKeys(merge(again, pc))).toEqual(['tw:2330'])
+  })
+  it('舊帳本沒有自選欄位：合併後不會多出空欄位，也不會丟掉另一邊的自選', () => {
+    expect(merge(base(), base()).watch).toBeUndefined()
+    const w = setWatched(base(), 'tw:2454', true, '2026-12-19T01:00:00Z')
+    expect(watchKeys(merge(base(), w))).toEqual(['tw:2454'])
+    expect(mergeWatch(undefined, [{ key: 1 as unknown as string, at: 'x' }])).toEqual([])
   })
 })

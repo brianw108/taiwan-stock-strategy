@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { adjustTw, toBars, type Side } from '../../engine'
 import { Loading } from '../components/bits'
 import { dirClass, fmt, loadScan, loadStock, pct, ymd, type Market } from '../lib/data'
-import { useAsync, useStored } from '../lib/store'
+import { useWatch } from '../lib/book'
+import { useAsync } from '../lib/store'
 import { assess, ruleHistory, ruleStats, type Assessment, type RuleTrade, type Trigger } from '../lib/watch'
 
 const pc = (v: number) => `${v > 0 ? '+' : ''}${(v * 100).toFixed(1)}%`
@@ -12,7 +13,7 @@ const VERDICT: Record<Assessment['kind'], string> = { enter: '🟢', wait: '🟡
 
 /** 自選分析：選有興趣的標的，其他全部照建議規則自動算（規則結果，不是投資建議） */
 export function Watch() {
-  const [watch, setWatch] = useStored<string[]>('watch', [])
+  const [watch, setWatched] = useWatch()
   const [q, setQ] = useState('')
   const tw = useAsync(() => loadScan('tw'), [])
   const us = useAsync(() => loadScan('us'), [])
@@ -23,8 +24,8 @@ export function Watch() {
     return all.filter(({ r }) => r.code.toUpperCase().startsWith(qq) || r.name.toUpperCase().includes(qq)).slice(0, 8)
   }, [qq, tw.data, us.data])
   const free = /^[A-Z][A-Z0-9.\-]{0,9}$/.test(qq) && !hits.some(({ m, r }) => m === 'us' && r.code === qq) ? qq : null
-  const add = (key: string) => { if (!watch.includes(key)) setWatch([key, ...watch]); setQ('') }
-  const remove = (key: string) => setWatch(watch.filter((k) => k !== key))
+  const add = (key: string) => { if (!watch.includes(key)) setWatched(key, true); setQ('') }
+  const remove = (key: string) => setWatched(key, false)
 
   return (
     <div className="page watch">
