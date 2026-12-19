@@ -7,11 +7,12 @@ import { Paper } from './pages/Paper'
 import { Replay } from './pages/Replay'
 import { Stock } from './pages/Stock'
 import { Today } from './pages/Today'
+import { Watch } from './pages/Watch'
 import { useHashRoute } from './lib/store'
 import type { Market } from './lib/data'
 import './styles.css'
 
-const NAV: [string, string, string][] = [['today', '重點', '★'], ['', '標的', '◎'], ['paper', '部位', '◈'], ['sim', '模擬', '◇'], ['method', '方法', '☰']]
+const NAV: [string, string, string][] = [['today', '重點', '★'], ['', '標的', '◎'], ['watch', '自選', '☆'], ['paper', '部位', '◈'], ['sim', '模擬', '◇'], ['method', '方法', '☰']]
 
 function App() {
   const r = useHashRoute()
@@ -23,6 +24,7 @@ function App() {
   else if (r[0] === 'replay') page = <Replay market={r[1] as Market | undefined} code={r[2]} />
   else if (r[0] === 'method') page = <Method />
   else if (r[0] === 'today') page = <Today />
+  else if (r[0] === 'watch') page = <Watch />
   return (
     <>
       <header className="nav">
