@@ -56,8 +56,15 @@ const US_HOLIDAYS = new Set([
 export const BUFFER_PCT = 0.01
 const TOP = 8
 
+/** 只用到的 KV 方法（不依賴 Cloudflare 全域型別，網站那邊的 tsc 也能檢查這個檔案） */
+export interface BookKV {
+  get(key: string): Promise<string | null>
+  get<T>(key: string, type: 'json'): Promise<T | null>
+  put(key: string, value: string, options?: { expirationTtl?: number }): Promise<void>
+}
+
 export interface IntradayEnv {
-  BOOK: KVNamespace
+  BOOK: BookKV
   SITE_URL?: string
   LINE_CHANNEL_ACCESS_TOKEN?: string
   LINE_USER_ID?: string
@@ -368,7 +375,6 @@ export async function autoTrade(env: IntradayEnv, slot: Slot, date: string, dry:
     const s = stats(p)
     const long = p.dir === 'long'
     const ex = exitCheck(a, closes, p.dir)
-    const tag = `${p.code} ${p.name || d.name}${long ? '' : '（空）'}`
     // 進場當天不自動出場：從隔天收盤才開始檢查（手動加入時已在出場線另一側，也給它一天）
     if (ex.out && p.fills[0]?.t !== date) {
       const pnl = (long ? 1 : -1) * (q.c - s.avg) * s.qty
@@ -410,7 +416,7 @@ export function todayPnl(p: Position, date: string, close: number, prev: number 
   return v
 }
 
-const money = (v: number, mkt: 'tw' | 'us') => `${v >= 0 ? '+' : '-'}${Math.abs(Math.round(v)).toLocaleString('en-US')}`
+const money = (v: number, _mkt?: 'tw' | 'us') => `${v >= 0 ? '+' : '-'}${Math.abs(Math.round(v)).toLocaleString('en-US')}`
 
 /**
  * 收盤結算（tw_auto 13:40、us_auto 美東 16:10）：先跑模擬自動出場／加碼，再一定發一則結算，
