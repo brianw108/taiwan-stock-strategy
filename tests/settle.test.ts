@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { realizedToday, todayPnl } from '../worker/intraday'
+import { noHoldingLine, realizedToday, todayPnl } from '../worker/intraday'
 import { stats, type Position } from '../src/web/lib/paper'
 
 const pos = (dir: 'long' | 'short', fills: Position['fills'], market: 'tw' | 'us' = 'us'): Position =>
@@ -38,5 +38,10 @@ describe('收盤結算', () => {
     const r = realizedToday(p, '20261218')
     expect(r).toBeLessThan(10000)
     expect(r).toBeGreaterThan(9000)
+  })
+
+  it('沒有持股時仍顯示累計已實現（美元／元、正負號與千分位）', () => {
+    expect(noHoldingLine('💼 真實持股', 621.76, 'us')).toBe('💼 真實持股：目前無持股｜累計已實現 +622（美元）')
+    expect(noHoldingLine('🧪 模擬部位', -41167.4, 'tw')).toBe('🧪 模擬部位：目前無持股｜累計已實現 -41,167（元）')
   })
 })

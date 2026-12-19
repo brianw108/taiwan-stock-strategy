@@ -390,6 +390,11 @@ export async function autoTrade(env: IntradayEnv, slot: Slot, date: string, dry:
   return { book: next, notes }
 }
 
+/** 某段（真實／模擬）目前沒有持股、今天也沒平倉時的合計列 */
+export function noHoldingLine(label: string, cum: number, mkt: 'tw' | 'us'): string {
+  return `${label}：目前無持股｜累計已實現 ${money(cum, mkt)}（${mkt === 'us' ? '美元' : '元'}）`
+}
+
 /** 某部位今天實現的損益（已扣手續費與稅）：全部成交的已實現 − 今天以前成交的已實現 */
 export function realizedToday(p: Position, date: string): number {
   return stats(p).realized - stats({ ...p, fills: p.fills.filter((x) => x.t < date) }).realized
@@ -418,10 +423,12 @@ export async function settle(env: IntradayEnv, slot: Slot, date: string, dry: bo
   if (!book) return []
   const all = book.positions.filter((p) => !p.deleted && p.market === mkt && Array.isArray(p.fills) && p.fills.length)
   const show = all.filter((p) => stats(p).open || p.fills.some((x) => x.t === date && (x.kind === 'close' || x.kind === 'reduce')))
-  if (!show.length) return []
+  const cumOf = (real: boolean) => all.filter((x) => !!x.real === real).reduce((t, x) => t + stats(x).realized, 0)
+  // 沒有持股也沒有今天平倉，但有累計已實現時，仍發一則只有合計列的結算
+  if (!show.length && Math.round(cumOf(true)) === 0 && Math.round(cumOf(false)) === 0) return []
   const codes = [...new Set(show.map((p) => p.code))]
-  const quotes = mkt === 'tw' ? await twQuotes(codes) : await usQuotes(codes)
-  if (![...quotes.values()].some((q) => q.d === date)) return []
+  const quotes = !codes.length ? new Map<string, Quote>() : mkt === 'tw' ? await twQuotes(codes) : await usQuotes(codes)
+  if (codes.length && ![...quotes.values()].some((q) => q.d === date)) return []
   const early = [...quotes.values()].filter((q) => q.d === date && q.time && q.time.slice(0, 5) < (mkt === 'tw' ? '13:30' : '16:00')).map((q) => q.time!.slice(0, 5)).sort()[0]
 
   const section = async (real: boolean) => {
@@ -462,8 +469,8 @@ export async function settle(env: IntradayEnv, slot: Slot, date: string, dry: bo
         ...(notes.get(p.id) ? [`   ${notes.get(p.id)}`] : []),
       ].join('\n'))
     }
-    const cum = all.filter((x) => !!x.real === real).reduce((t, x) => t + stats(x).realized, 0)
-    return { rows, sum: `今日 ${money(day, mkt)}｜未實現 ${money(un, mkt)}｜今日已實現 ${money(rToday, mkt)}｜累計已實現 ${money(cum, mkt)}（${unit}）` }
+    const cum = cumOf(real)
+    return { rows, cum, sum: `今日 ${money(day, mkt)}｜未實現 ${money(un, mkt)}｜今日已實現 ${money(rToday, mkt)}｜累計已實現 ${money(cum, mkt)}（${unit}）` }
   }
 
   const R = await section(true)
@@ -471,7 +478,9 @@ export async function settle(env: IntradayEnv, slot: Slot, date: string, dry: bo
   const lines = [`📊 好球帶｜${mkt === 'tw' ? '台股' : '美股'}收盤結算（${date.slice(4, 6)}/${date.slice(6)}）`]
   if (early) lines.push(`（部分報價時間 ${early}，可能不是最終收盤價）`)
   if (R.rows.length) lines.push('', '💼 真實持股', ...R.rows, '', `真實持股合計：${R.sum}`)
+  else if (Math.round(R.cum) !== 0) lines.push('', noHoldingLine('💼 真實持股', R.cum, mkt))
   if (S.rows.length) lines.push('', '🧪 模擬部位', ...S.rows, '', `模擬合計：${S.sum}`)
+  else if (Math.round(S.cum) !== 0) lines.push('', noHoldingLine('🧪 模擬部位', S.cum, mkt))
   lines.push('', '已實現已扣手續費與稅', '規則提示，非投資建議')
   return [lines.join('\n')]
 }
