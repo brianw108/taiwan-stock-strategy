@@ -621,6 +621,17 @@ export async function settle(env: IntradayEnv, slot: Slot, date: string, dry: bo
   return ret([lines.join('\n')])
 }
 
+/** /notify 的內容檢查：1～5 則非空字串、每則最多 4900 字（LINE 單則上限 5000） */
+export function notifyTexts(body: string): string[] | null {
+  try {
+    const j = JSON.parse(body) as { texts?: unknown }
+    const t = j.texts
+    if (!Array.isArray(t) || t.length < 1 || t.length > 5) return null
+    if (!t.every((x) => typeof x === 'string' && x.trim().length > 0 && x.length <= 4900)) return null
+    return t as string[]
+  } catch { return null }
+}
+
 export async function pushLine(env: IntradayEnv, texts: string[]): Promise<'sent' | 'skipped'> {
   if (!env.LINE_CHANNEL_ACCESS_TOKEN || !env.LINE_USER_ID) return 'skipped'
   const r = await fetch('https://api.line.me/v2/bot/message/push', {

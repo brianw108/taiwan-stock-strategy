@@ -3,12 +3,13 @@
  *   GET  /book            讀模擬交易帳本（KV）         需 Authorization: Bearer <密語>
  *   PUT  /book            寫模擬交易帳本（KV，上限 1MB）需 Authorization: Bearer <密語>
  *   GET  /quote?codes=2330,6829   台股盤中報價（代理 mis.twse.com.tw，該站沒有 CORS）
+ *   POST /notify          推一則（最多 5 則）自訂 LINE 文字，body {"texts":["…"]}，需密語（每週復盤摘要用）
  *   GET  /run?slot=open|noon|close|us_open|us_hour|tw_auto|us_auto[&send=1]  手動跑盤中推播（需密語；預設只回傳訊息不推送）
  *   排程（Cron Triggers）：台北 08:50／12:00／13:15 推 LINE，見 intraday.ts
  * 環境：KV 命名空間綁定 BOOK；Secret BOOK_KEY（密語）；變數 ALLOW_ORIGIN（例如 https://brianw108.github.io）
  */
 import { misPrice, usQuotes, yahooTw } from './intraday'
-import { CRON_SLOT, CRON_EVERY5, CRON_US, CRON_US_CLOSE, SLOTS, runSlot, slotAt, usSlotAt, type IntradayEnv, type Slot } from './intraday'
+import { CRON_SLOT, CRON_EVERY5, CRON_US, CRON_US_CLOSE, SLOTS, notifyTexts, pushLine, runSlot, slotAt, usSlotAt, type IntradayEnv, type Slot } from './intraday'
 
 export interface Env extends IntradayEnv { BOOK: KVNamespace; BOOK_KEY: string; ALLOW_ORIGIN?: string; GH_TOKEN?: string }
 
@@ -31,7 +32,7 @@ const cors = (env: Env, req: Request) => {
   const ok = allow.includes('*') || allow.includes(origin) || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)
   return {
     'Access-Control-Allow-Origin': ok ? origin || '*' : allow[0],
-    'Access-Control-Allow-Methods': 'GET, PUT, OPTIONS',
+    'Access-Control-Allow-Methods': 'GET, PUT, POST, OPTIONS',
     'Access-Control-Allow-Headers': 'Authorization, Content-Type',
     'Access-Control-Max-Age': '86400',
     Vary: 'Origin',
@@ -141,6 +142,12 @@ export default {
         // 試跑可指定時間（at=ISO），例如週末重跑週五的收盤結算；真的推送一律用現在時間
         const at = dry && url.searchParams.get('at') ? new Date(url.searchParams.get('at')!) : undefined
         return json(await runSlot(env, slot, { dry, now: at && !isNaN(at.getTime()) ? at : undefined }), 200, h)
+      }
+      if (url.pathname === '/notify' && req.method === 'POST') {
+        if (!authorized(req, env)) return json({ error: '密語錯誤' }, 401, h)
+        const texts = notifyTexts(await req.text())
+        if (!texts) return json({ error: '格式錯誤：需要 {"texts":["…"]}，1～5 則、每則 1～4900 字' }, 400, h)
+        return json({ status: await pushLine(env, texts) }, 200, h)
       }
       if (url.pathname === '/book') {
         if (!authorized(req, env)) return json({ error: '密語錯誤' }, 401, h)
