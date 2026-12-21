@@ -14,7 +14,7 @@ export interface Env extends IntradayEnv { BOOK: KVNamespace; BOOK_KEY: string; 
 
 /** 每日行情更新：GitHub 自己的排程常延遲數小時，改由 Worker 準時觸發 workflow_dispatch。
  *  台北 14:30（台股收盤後）與 06:00（美股收盤後），週一至五。 */
-export const CRON_DAILY = ['30 6 * * MON-FRI', '0 22 * * MON-FRI']
+export const CRON_DAILY = ['30 6-9 * * MON-FRI', '0 22-23 * * MON-FRI']
 async function triggerDaily(env: Env): Promise<string> {
   if (!env.GH_TOKEN) return 'no GH_TOKEN'
   const r = await fetch('https://api.github.com/repos/brianw108/taiwan-stock-strategy/actions/workflows/daily.yml/dispatches', {

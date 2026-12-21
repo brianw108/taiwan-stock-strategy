@@ -9,8 +9,8 @@
  * 規則與每日收盤版相同（src/engine 的 entryCandidates、台股還原價 adjustTw）；
  * 出場：10 日線，越過超過 1% 或連續 2 天越過才算，一次全出。
  */
-import { adjustTw, analyze, DEF, entryCandidates, toBars, type Analysis, type RawBar } from '../src/engine'
-import { stats, type Book, type Position } from '../src/web/lib/paper'
+import { adjustTw, analyze, DEF, entryCandidates, toBars, type Analysis, type Candidate, type RawBar } from '../src/engine'
+import { stats, watchKeys, type Book, type Position } from '../src/web/lib/paper'
 
 export type Slot = 'open' | 'noon' | 'close' | 'us_open' | 'us_hour' | 'tw_auto' | 'us_auto'
 export const SLOTS: Slot[] = ['open', 'noon', 'close', 'us_open', 'us_hour', 'tw_auto', 'us_auto']
@@ -219,6 +219,115 @@ export function exitCheck(a: Analysis, closes: number[], dir: 'long' | 'short'):
   return { line, out, breach, text }
 }
 
+/** 某市場的有效自選代號（排除軟刪除，新加入的在前） */
+export function watchCodes(book: Book | null | undefined, mkt: 'tw' | 'us'): string[] {
+  if (!book) return []
+  return watchKeys(book).filter((k) => k.startsWith(`${mkt}:`)).map((k) => k.slice(mkt.length + 1)).filter(Boolean)
+}
+
+/** 自選一檔分析後的結果（不碰網路，方便測試） */
+export interface WatchRow { code: string; name: string; c: number; prev?: number; m10: number | null; cands: Candidate[] }
+
+/**
+ * 自選命中進場訊號的列：有候選才列，每個方向一列；
+ * 帳本裡同市場同代號同方向有未平倉（真實或模擬）→ 標「已持有，規則可加碼」，反方向 →「目前持有反向部位」。
+ */
+export function watchSignalLines(rows: WatchRow[], book: Book | null | undefined, mkt: 'tw' | 'us', priceWord = '收盤'): string[] {
+  const open = (book?.positions ?? []).filter((p) => !p.deleted && p.market === mkt && Array.isArray(p.fills) && p.fills.length && stats(p).open)
+  const out: string[] = []
+  for (const r of rows) {
+    for (const c of r.cands) {
+      const dir = c.side === 'bull' ? 'long' : 'short'
+      const mine = open.filter((p) => p.code === r.code)
+      const hold = mine.some((p) => p.dir === dir) ? '（已持有，規則可加碼）' : mine.length ? '（目前持有反向部位）' : ''
+      const names = c.ids.map((id) => DEF[id]?.name ?? id).join('、')
+      const exit = r.m10 != null ? (c.side === 'bull' ? r.m10 * (1 - BUFFER_PCT) : r.m10 * (1 + BUFFER_PCT)) : null
+      out.push([
+        `・${r.code} ${r.name}［${c.side === 'bull' ? '多' : '空'}］${priceWord} ${fc(r.c)}${r.prev ? `（${dayChange(r.c, r.prev)}）` : ''}${c.tier === 'homerun' ? '⚾ 全壘打' : ''}${hold}`,
+        `   ${names}${r.m10 != null ? `｜10 日線 ${fc(r.m10)}｜出場線 ${fc(exit!)}` : ''}`,
+      ].join('\n'))
+    }
+  }
+  return out
+}
+
+/** 抓自選的報價與日線並算出命中列 */
+async function scanWatch(mkt: 'tw' | 'us', codes: string[], date: string, qs: Map<string, Quote>, get: (m: 'tw' | 'us', c: string) => Promise<{ name: string; raw: RawBar[] } | null>): Promise<WatchRow[]> {
+  const rows: WatchRow[] = []
+  for (const code of codes) {
+    const q = qs.get(code)
+    if (!q || q.d !== date) continue
+    const d = await get(mkt, code)
+    if (!d) continue
+    const { a } = analyzeWithLive(mkt, d.raw, q)
+    const cands = entryCandidates(a)
+    if (!cands.length) continue
+    rows.push({ code, name: d.name, c: q.c, prev: q.prev, m10: a.ma[10][a.ma[10].length - 1] ?? null, cands })
+  }
+  return rows
+}
+
+/** 自選截斷時的附註 */
+const skippedNote = (k: number) => (k > 0 ? [`（另有 ${k} 檔自選未檢查：單次請求額度不足）`] : [])
+
+/**
+ * 收盤後自選進場訊號（tw_auto／us_auto，接在結算之後）：都沒命中就回傳 null。
+ * 額度：先扣掉結算已用的請求（模擬部位＋持股各要報價與日線），剩下的才給自選。
+ */
+export async function watchClose(env: IntradayEnv, slot: Slot, date: string, after?: Book | null): Promise<string | null> {
+  const mkt = slotMarket(slot)
+  // 用自動交易之後的帳本判斷「已持有」（dry-run 時帳本沒寫回，不能重讀 KV）
+  const book = after ?? (await env.BOOK.get<Book>('book', 'json'))
+  const all = watchCodes(book, mkt)
+  if (!all.length) return null
+  const ps = (book?.positions ?? []).filter((p) => !p.deleted && p.market === mkt && Array.isArray(p.fills) && p.fills.length)
+  const sims = ps.filter((p) => !p.real && stats(p).open).length
+  const held = new Set(ps.filter((p) => stats(p).open || p.fills.some((x) => x.t === date)).map((p) => p.code)).size
+  // 台股報價一批一次、日線一檔一次；美股報價與日線各一檔一次。另留假日查詢、LINE 與證交所失敗改 Yahoo 的餘裕
+  const per = mkt === 'us' ? 2 : 1
+  const used = mkt === 'us' ? 2 * (sims + held) : 2 + sims + held
+  const room = Math.max(0, Math.floor((40 - used - 6) / per))
+  const codes = all.slice(0, room)
+  const quotes = !codes.length ? new Map<string, Quote>() : mkt === 'tw' ? await twQuotes(codes) : await usQuotes(codes)
+  const rows = await scanWatch(mkt, codes, date, quotes, (m, c) => loadRaw(env, m, c))
+  const hits = watchSignalLines(rows, book, mkt, '收盤')
+  const skipped = all.length - codes.length
+  if (!hits.length && !skipped) return null
+  return [`⭐ 好球帶｜${mkt === 'tw' ? '台股' : '美股'}自選進場訊號（${date.slice(4, 6)}/${date.slice(6)}）`, '', ...(hits.length ? hits : ['（已檢查的自選今天沒有進場訊號）']), ...skippedNote(skipped),
+    '', '規則上以收盤價進場；規則提示，非投資建議'].join('\n')
+}
+
+const fc = (x: number) => (x >= 100 ? x.toLocaleString('en-US', { maximumFractionDigits: 1 }) : x.toFixed(2).replace(/\.?0+$/, ''))
+
+/**
+ * 盤中推播的持股列（真實與模擬共用）：
+ * ・［模擬］MPWR Monolithic Power［多］1504.3（今日 -35.7／-2.3%）
+ *    10 股，成本 1540｜未實現 -357（-2.3%）
+ *    🟢【續抱】守 10 日線出場線 1370.3
+ * prev＝昨收（盤前時段沒有即時報價就不列今日）；detail＝越過 10 日線時的說明
+ */
+export function holdRow(p: Position, name: string, price: number, prev: number | undefined, verdict: string, detail = '', tail = '', pre = false): string {
+  const s = stats(p)
+  const long = p.dir === 'long'
+  const amt = (long ? 1 : -1) * (price - s.avg) * s.qty
+  const today = prev != null && Number.isFinite(prev) && prev > 0 ? `（今日 ${dayChange(price, prev)}）` : pre ? '（昨收）' : ''
+  return [
+    `・${p.real ? '' : '［模擬］'}${p.code} ${name}［${long ? '多' : '空'}］${f(price)}${today}`,
+    `   ${s.qty.toLocaleString('en-US')} 股，成本 ${f(s.avg)}｜未實現 ${money(amt)}（${long ? pct(price, s.avg) : pct(s.avg, price)}）`,
+    `   ${verdict}`,
+    ...(detail ? [`   ${detail}`] : []),
+  ].join('\n') + tail
+}
+
+/** 今日漲跌：點數（小數位跟收盤價／昨收顯示一致）＋百分比，例如「+1.15／+4.9%」 */
+export function dayChange(c: number, prev: number): string {
+  // 收盤剛好整數時（例如 45）小數會被省略，改看昨收的小數位
+  const places = (x: number) => (f(x).split('.')[1] ?? '').length
+  const dec = Math.max(places(c), places(prev))
+  const d = Number((c - prev).toFixed(dec))
+  return `${d > 0 ? '+' : d < 0 ? '-' : '+'}${Math.abs(d).toFixed(dec)}／${pct(c, prev)}`
+}
+
 const f = (x: number) => (x >= 100 ? x.toFixed(1) : x.toFixed(2)).replace(/\.0+$/, '')
 const pct = (a: number, b: number) => `${a >= b ? '+' : ''}${(((a - b) / b) * 100).toFixed(1)}%`
 
@@ -238,6 +347,9 @@ export async function buildMessages(env: IntradayEnv, slot: Slot, date: string):
   // 盤中新全壘打：只在盤中時段檢查前一晚算好的「差一步全壘打」名單
   type Near = { code: string; name: string; side: 'bull' | 'bear'; score: number; c: number }
   let nearList: Near[] = []
+  const watchAll = slot === 'close' ? watchCodes(book, mkt) : []
+  let watchList: string[] = []
+  let watchSkipped = 0
   if (!pre) {
     const nr = await fetch(`${site(env)}data/near.json`, { cf: { cacheTtl: 300 } } as RequestInit).catch(() => null)
     const all = nr?.ok ? ((await nr.json().catch(() => null)) as { tw?: Near[]; us?: Near[] } | null)?.[mkt] ?? [] : []
@@ -245,10 +357,19 @@ export async function buildMessages(env: IntradayEnv, slot: Slot, date: string):
     // 免費方案每次執行最多 50 個外部請求：持股＋標的每檔要抓報價（美股一檔一次）與日線，剩下的額度才給候選名單
     const base = new Set([...mine.map((p) => p.code), ...picks.map((x) => x.code)]).size
     const per = mkt === 'us' ? 2 : 1
-    const room = Math.max(0, Math.floor((40 - base * per - 6) / per))
-    nearList = all.filter((x) => !picked.has(x.code)).slice(0, Math.min(15, room))
+    let room = Math.max(0, Math.floor((40 - base * per - 6) / per))
+    // 自選（只在收盤前時段）優先於候選名單
+    if (slot === 'close') {
+      const have = new Set([...mine.map((p) => p.code), ...picks.map((x) => x.code)])
+      const extra = watchAll.filter((c) => !have.has(c))
+      const take = Math.min(extra.length, room)
+      watchList = [...watchAll.filter((c) => have.has(c)), ...extra.slice(0, take)]
+      watchSkipped = extra.length - take
+      room -= take
+    }
+    nearList = all.filter((x) => !picked.has(x.code) && !watchList.includes(x.code)).slice(0, Math.min(15, room))
   }
-  const codes = [...new Set([...mine.map((p) => p.code), ...picks.map((x) => x.code), ...nearList.map((x) => x.code)])]
+  const codes = [...new Set([...mine.map((p) => p.code), ...picks.map((x) => x.code), ...watchList, ...nearList.map((x) => x.code)])]
   const quotes = pre ? new Map<string, Quote>() : mkt === 'tw' ? await twQuotes(codes) : await usQuotes(codes)
   // 盤中抓到的報價日期不是今天＝今天沒開盤
   if (!pre && codes.length && ![...quotes.values()].some((q) => q.d === date)) return []
@@ -275,8 +396,6 @@ export async function buildMessages(env: IntradayEnv, slot: Slot, date: string):
     const s = stats(p)
     const ex = exitCheck(a, closes, p.dir)
     const price = a.state.close
-    const tag = `${p.real ? '' : '［模擬］'}${p.code} ${p.name || d.name}${p.dir === 'short' ? '（空）' : ''}`
-    const pnl = p.dir === 'long' ? pct(price, s.avg) : pct(s.avg, price)
     let tail = ''
     if (ADD_HINT.includes(slot) && !ex.out) {
       const again = entryCandidates(a).find((c) => c.side === (p.dir === 'long' ? 'bull' : 'bear'))
@@ -287,11 +406,11 @@ export async function buildMessages(env: IntradayEnv, slot: Slot, date: string):
       : ex.breach ? `🟡【留意】越過 10 日線但未達出場線，明天收盤仍${p.dir === 'long' ? '在 10 日線下' : '在 10 日線上'}就全出`
       : tail ? '🔵【可加碼】又出現同向進場訊號'
       : `🟢【續抱】守 10 日線出場線 ${ex.line != null ? f(ex.line) : '—'}`
-    const row = `・${tag} ${f(price)}（成本 ${f(s.avg)}，${pnl}）\n   ${verdict}\n   ${ex.text}${tail}`
+    const live = q && q.d === date ? q : undefined
+    const row = holdRow(p, p.name || d.name, price, live?.prev, verdict, ex.out || ex.breach ? ex.text : '', tail, pre)
     if (p.real) {
-      const amt = (p.dir === 'long' ? 1 : -1) * (price - s.avg) * s.qty
-      realPnl[p.market] += amt
-      real.push(`${row}\n   ${s.qty.toLocaleString('en-US')} 股，未實現 ${amt >= 0 ? '+' : ''}${Math.round(amt).toLocaleString('en-US')}${p.market === 'us' ? ' 美元' : ' 元'}${pre ? '（昨收）' : ''}`)
+      realPnl[p.market] += (p.dir === 'long' ? 1 : -1) * (price - s.avg) * s.qty
+      real.push(row)
     } else hold.push(row)
   }
   if (hold.length) lines.push('', pre ? '【模擬部位關鍵價位】' : '【模擬部位】', ...hold)
@@ -332,13 +451,18 @@ export async function buildMessages(env: IntradayEnv, slot: Slot, date: string):
   }
   if (fresh.length) lines.push('', '⚡【盤中新全壘打】（昨天還不是，以目前價格算出；收盤前可能變化）', ...fresh)
 
+  // ⭐ 自選：以目前價格會出現進场訊號
+  const wrows = watchList.length ? await scanWatch(mkt, watchList, date, quotes, get) : []
+  const star = watchSignalLines(wrows, book, mkt, '目前')
+  if (star.length) lines.push('', '⭐【自選：以目前價格會出現進場訊號】（收盤前可能變化）', ...star, ...skippedNote(watchSkipped))
+
   const out: string[] = []
   if (real.length) {
     const v = realPnl[mkt]
     const sum = `${v >= 0 ? '+' : ''}${Math.round(v).toLocaleString('en-US')} ${mkt === 'us' ? '美元' : '元'}`
     out.push([`💼 我的${mkt === 'us' ? '美股' : '台股'}真實持股｜${head}`, '', ...real, '', `未實現合計：${sum}`, '', '規則提示，非投資建議'].join('\n'))
   }
-  if (hold.length || tgt.length || fresh.length) {
+  if (hold.length || tgt.length || fresh.length || star.length) {
     lines.push('', `${site(env)}`, '規則提示，非投資建議')
     out.push(lines.join('\n'))
   }
@@ -427,19 +551,20 @@ const money = (v: number, _mkt?: 'tw' | 'us') => `${v >= 0 ? '+' : '-'}${Math.ab
  * 收盤結算（tw_auto 13:40、us_auto 美東 16:10）：先跑模擬自動出場／加碼，再一定發一則結算，
  * 列真實持股與模擬部位的收盤價、今日損益、未實現、今日已實現、累計已實現；自動交易結果併在該部位底下。
  */
-export async function settle(env: IntradayEnv, slot: Slot, date: string, dry: boolean): Promise<string[]> {
+export async function settle(env: IntradayEnv, slot: Slot, date: string, dry: boolean): Promise<string[] & { book?: Book | null }> {
   const mkt = slotMarket(slot)
   const unit = mkt === 'us' ? '美元' : '元'
   const { book, notes } = await autoTrade(env, slot, date, dry)
-  if (!book) return []
+  const ret = (m: string[]) => Object.assign(m, { book })
+  if (!book) return ret([])
   const all = book.positions.filter((p) => !p.deleted && p.market === mkt && Array.isArray(p.fills) && p.fills.length)
   const show = all.filter((p) => stats(p).open || p.fills.some((x) => x.t === date && (x.kind === 'close' || x.kind === 'reduce')))
   const cumOf = (real: boolean) => all.filter((x) => !!x.real === real).reduce((t, x) => t + stats(x).realized, 0)
   // 沒有持股也沒有今天平倉，但有累計已實現時，仍發一則只有合計列的結算
-  if (!show.length && Math.round(cumOf(true)) === 0 && Math.round(cumOf(false)) === 0) return []
+  if (!show.length && Math.round(cumOf(true)) === 0 && Math.round(cumOf(false)) === 0) return ret([])
   const codes = [...new Set(show.map((p) => p.code))]
   const quotes = !codes.length ? new Map<string, Quote>() : mkt === 'tw' ? await twQuotes(codes) : await usQuotes(codes)
-  if (codes.length && ![...quotes.values()].some((q) => q.d === date)) return []
+  if (codes.length && ![...quotes.values()].some((q) => q.d === date)) return ret([])
   const early = [...quotes.values()].filter((q) => q.d === date && q.time && q.time.slice(0, 5) < (mkt === 'tw' ? '13:30' : '16:00')).map((q) => q.time!.slice(0, 5)).sort()[0]
 
   const section = async (real: boolean) => {
@@ -460,7 +585,7 @@ export async function settle(env: IntradayEnv, slot: Slot, date: string, dry: bo
       const td = todayPnl(p, date, q.c, q.prev)
       const u = (p.dir === 'long' ? 1 : -1) * (q.c - s.avg) * s.qty
       day += td; un += u
-      const dayPct = q.prev ? ` ${pct(q.c, q.prev)}` : ''
+      const dayPct = q.prev ? ` ${dayChange(q.c, q.prev)}` : ''
       const uPct = p.dir === 'long' ? pct(q.c, s.avg) : pct(s.avg, q.c)
       let verdict = ''
       if (d) {
@@ -493,7 +618,7 @@ export async function settle(env: IntradayEnv, slot: Slot, date: string, dry: bo
   if (S.rows.length) lines.push('', '🧪 模擬部位', ...S.rows, '', `模擬合計：${S.sum}`)
   else if (Math.round(S.cum) !== 0) lines.push('', noHoldingLine('🧪 模擬部位', S.cum, mkt))
   lines.push('', '已實現已扣手續費與稅', '規則提示，非投資建議')
-  return [lines.join('\n')]
+  return ret([lines.join('\n')])
 }
 
 export async function pushLine(env: IntradayEnv, texts: string[]): Promise<'sent' | 'skipped'> {
@@ -520,7 +645,9 @@ export async function runSlot(env: IntradayEnv, slot: Slot, opts: { now?: Date; 
   if (!opts.dry && (await env.BOOK.get(key))) return { status: '今天這個時段已推過' }
   if (AUTO.includes(slot)) {
     const messages = await settle(env, slot, date, !!opts.dry)
-    if (!messages.length) return { status: '這個市場沒有持股、今天也沒有平倉（或今天沒開盤），不推', messages }
+    const w = await watchClose(env, slot, date, messages.book).catch(() => null)
+    if (w) messages.push(w)
+    if (!messages.length) return { status: '沒有持股、今天沒有平倉、自選也沒有進場訊號（或今天沒開盤），不推', messages }
     if (opts.dry) return { status: 'dry-run（帳本未修改）', messages }
     const r = await pushLine(env, messages)
     await env.BOOK.put(key, '1', { expirationTtl: 3 * 86400 })

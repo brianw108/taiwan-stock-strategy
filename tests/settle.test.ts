@@ -57,3 +57,30 @@ describe('收盤結算', () => {
     expect(next.positions[1]).toBe(b)
   })
 })
+
+describe('今日漲跌點數', async () => {
+  const { dayChange } = await import('../worker/intraday')
+  it('點數小數位跟收盤價一致，帶正負號', () => {
+    expect(dayChange(24.8, 23.65)).toBe('+1.15／+4.9%')
+    expect(dayChange(23.65, 23.75)).toBe('-0.10／-0.4%')
+    expect(dayChange(1537.67, 1539.2)).toBe('-1.5／-0.1%')
+    expect(dayChange(45, 40.95)).toBe('+4.05／+9.9%')
+    expect(dayChange(201, 201)).toBe('+0／+0.0%')
+  })
+})
+
+describe('盤中持股列', async () => {
+  const { holdRow } = await import('../worker/intraday')
+  it('模擬做多：標［多］、今日點數／百分比、股數成本未實現', () => {
+    const p = { ...pos('long', [{ t: '20261201', kind: 'open', price: 1540, qty: 10, reason: '' }]), code: 'MPWR' } as Position
+    expect(holdRow(p, 'Monolithic Power', 1504.3, 1540, '🟢【續抱】守 10 日線出場線 1370.3')).toBe(
+      '・［模擬］MPWR Monolithic Power［多］1504.3（今日 -35.7／-2.3%）\n   10 股，成本 1540｜未實現 -357（-2.3%）\n   🟢【續抱】守 10 日線出場線 1370.3')
+  })
+  it('真實做空：不標模擬、標［空］，未實現反向；盤前沒有昨收標（昨收）', () => {
+    const p = { ...pos('short', [{ t: '20261201', kind: 'open', price: 50, qty: 100, reason: '' }], 'tw'), real: true } as Position
+    const r = holdRow(p, 'A', 48, undefined, 'v', '⚠ 說明', '', true)
+    expect(r.split('\n')[0]).toBe('・AAA A［空］48（昨收）')
+    expect(r).toContain('100 股，成本 50｜未實現 +200（+4.2%）')
+    expect(r).toContain('\n   ⚠ 說明')
+  })
+})
