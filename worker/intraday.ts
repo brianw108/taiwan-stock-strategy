@@ -267,6 +267,9 @@ async function scanWatch(mkt: 'tw' | 'us', codes: string[], date: string, qs: Ma
   return rows
 }
 
+/** 每檔之間插一個空行，LINE 上比較好讀（標題與第一檔之間、最後一檔之後不加） */
+export const spaced = (rows: string[]): string[] => rows.flatMap((r, i) => (i ? ['', r] : [r]))
+
 /** 自選截斷時的附註 */
 const skippedNote = (k: number) => (k > 0 ? [`（另有 ${k} 檔自選未檢查：單次請求額度不足）`] : [])
 
@@ -293,7 +296,7 @@ export async function watchClose(env: IntradayEnv, slot: Slot, date: string, aft
   const hits = watchSignalLines(rows, book, mkt, '收盤')
   const skipped = all.length - codes.length
   if (!hits.length && !skipped) return null
-  return [`⭐ 好球帶｜${mkt === 'tw' ? '台股' : '美股'}自選進場訊號（${date.slice(4, 6)}/${date.slice(6)}）`, '', ...(hits.length ? hits : ['（已檢查的自選今天沒有進場訊號）']), ...skippedNote(skipped),
+  return [`⭐ 好球帶｜${mkt === 'tw' ? '台股' : '美股'}自選進場訊號（${date.slice(4, 6)}/${date.slice(6)}）`, '', ...(hits.length ? spaced(hits) : ['（已檢查的自選今天沒有進場訊號）']), ...skippedNote(skipped),
     '', '規則上以收盤價進場；規則提示，非投資建議'].join('\n')
 }
 
@@ -413,7 +416,7 @@ export async function buildMessages(env: IntradayEnv, slot: Slot, date: string):
       real.push(row)
     } else hold.push(row)
   }
-  if (hold.length) lines.push('', pre ? '【模擬部位關鍵價位】' : '【模擬部位】', ...hold)
+  if (hold.length) lines.push('', pre ? '【模擬部位關鍵價位】' : '【模擬部位】', ...spaced(hold))
 
   // 標的
   const tgt: string[] = []
@@ -433,7 +436,7 @@ export async function buildMessages(env: IntradayEnv, slot: Slot, date: string):
     const mark = still ? (still.tier === 'homerun' ? '✅⚾ 仍符合（全壘打）' : '✅ 仍符合') : '✕ 已不符合'
     tgt.push(`・${star}${x.code} ${x.name}［${side}］${f(q.c)}（${pct(q.c, q.prev ?? x.c)}）${mark}${m10 != null ? `，10 日線 ${f(m10)}` : ''}`)
   }
-  if (tgt.length) lines.push('', ADD_HINT.includes(slot) ? '【符合進場（以目前價格）】' : '【今日重點標的】', ...tgt)
+  if (tgt.length) lines.push('', ADD_HINT.includes(slot) ? '【符合進場（以目前價格）】' : '【今日重點標的】', ...spaced(tgt))
 
   // ⚡ 盤中新全壘打：昨晚只差老王進場訊號的標的，以目前價格重算後出現訊號且仍是全壘打
   const fresh: string[] = []
@@ -449,18 +452,18 @@ export async function buildMessages(env: IntradayEnv, slot: Slot, date: string):
     const names = hit.ids.map((id) => DEF[id]?.name ?? id).join('、')
     fresh.push(`・⚾ ${x.code} ${x.name}［${x.side === 'bull' ? '多' : '空'}］${f(q.c)}（${pct(q.c, q.prev ?? x.c)}）\n   ${names}${m10 != null ? `，10 日線 ${f(m10)}` : ''}`)
   }
-  if (fresh.length) lines.push('', '⚡【盤中新全壘打】（昨天還不是，以目前價格算出；收盤前可能變化）', ...fresh)
+  if (fresh.length) lines.push('', '⚡【盤中新全壘打】（昨天還不是，以目前價格算出；收盤前可能變化）', ...spaced(fresh))
 
   // ⭐ 自選：以目前價格會出現進场訊號
   const wrows = watchList.length ? await scanWatch(mkt, watchList, date, quotes, get) : []
   const star = watchSignalLines(wrows, book, mkt, '目前')
-  if (star.length) lines.push('', '⭐【自選：以目前價格會出現進場訊號】（收盤前可能變化）', ...star, ...skippedNote(watchSkipped))
+  if (star.length) lines.push('', '⭐【自選：以目前價格會出現進場訊號】（收盤前可能變化）', ...spaced(star), ...skippedNote(watchSkipped))
 
   const out: string[] = []
   if (real.length) {
     const v = realPnl[mkt]
     const sum = `${v >= 0 ? '+' : ''}${Math.round(v).toLocaleString('en-US')} ${mkt === 'us' ? '美元' : '元'}`
-    out.push([`💼 我的${mkt === 'us' ? '美股' : '台股'}真實持股｜${head}`, '', ...real, '', `未實現合計：${sum}`, '', '規則提示，非投資建議'].join('\n'))
+    out.push([`💼 我的${mkt === 'us' ? '美股' : '台股'}真實持股｜${head}`, '', ...spaced(real), '', `未實現合計：${sum}`, '', '規則提示，非投資建議'].join('\n'))
   }
   if (hold.length || tgt.length || fresh.length || star.length) {
     lines.push('', `${site(env)}`, '規則提示，非投資建議')
@@ -613,9 +616,9 @@ export async function settle(env: IntradayEnv, slot: Slot, date: string, dry: bo
   const S = await section(false)
   const lines = [`📊 好球帶｜${mkt === 'tw' ? '台股' : '美股'}收盤結算（${date.slice(4, 6)}/${date.slice(6)}）`]
   if (early) lines.push(`（部分報價時間 ${early}，可能不是最終收盤價）`)
-  if (R.rows.length) lines.push('', '💼 真實持股', ...R.rows, '', `真實持股合計：${R.sum}`)
+  if (R.rows.length) lines.push('', '💼 真實持股', ...spaced(R.rows), '', `真實持股合計：${R.sum}`)
   else if (Math.round(R.cum) !== 0) lines.push('', noHoldingLine('💼 真實持股', R.cum, mkt))
-  if (S.rows.length) lines.push('', '🧪 模擬部位', ...S.rows, '', `模擬合計：${S.sum}`)
+  if (S.rows.length) lines.push('', '🧪 模擬部位', ...spaced(S.rows), '', `模擬合計：${S.sum}`)
   else if (Math.round(S.cum) !== 0) lines.push('', noHoldingLine('🧪 模擬部位', S.cum, mkt))
   lines.push('', '已實現已扣手續費與稅', '規則提示，非投資建議')
   return ret([lines.join('\n')])

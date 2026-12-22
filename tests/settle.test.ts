@@ -84,3 +84,12 @@ describe('盤中持股列', async () => {
     expect(r).toContain('\n   ⚠ 說明')
   })
 })
+
+describe('推播排版', async () => {
+  const { spaced } = await import('../worker/intraday')
+  it('每檔之間空一行，頭尾不加', () => {
+    expect(spaced(['・A\n   x', '・B', '・C']).join('\n')).toBe('・A\n   x\n\n・B\n\n・C')
+    expect(spaced(['・A'])).toEqual(['・A'])
+    expect(spaced([])).toEqual([])
+  })
+})
