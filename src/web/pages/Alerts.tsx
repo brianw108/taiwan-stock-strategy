@@ -54,7 +54,7 @@ function AlertRow({ x, market, date, side, q, open, onToggle }: { x: AlertItem; 
       <div className="row-tags">{x.ids.map((id) => <SigBadge key={id} id={id} />)}</div>
       <div className="alert-foot">
         <span className="muted">出場參考：10 日線 {fmt(x.ma10)}，{side === 'long' ? '跌破' : '站上'}超過 1%（{fmt(x.ma10 == null ? null : +(x.ma10 * (side === 'long' ? 0.99 : 1.01)).toFixed(2))}）或連兩天就一次全出</span>
-        {!open && (has ? <button className="act ghost done" onClick={onToggle}>✓ 已模擬・再加一筆</button> : <button className={`act ghost ${side === 'long' ? 'up' : 'down'}`} onClick={onToggle}>模擬{side === 'long' ? '做多' : '放空'}</button>)}
+        {!open && (has ? <button className="act ghost done" onClick={onToggle}>✓ 已模擬・加碼</button> : <button className={`act ghost ${side === 'long' ? 'up' : 'down'}`} onClick={onToggle}>模擬{side === 'long' ? '做多' : '放空'}</button>)}
       </div>
       {open && <EntryForm market={market} code={x.code} name={x.name} dir={side} price={x.c} date={date} signals={x.ids} tier={x.tier} onDone={onToggle} />}
     </div>

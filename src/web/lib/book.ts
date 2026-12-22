@@ -102,7 +102,7 @@ export function useBook() {
   const save = useCallback((p: Position) => {
     const now = new Date().toISOString()
     const next = { ...p, updatedAt: now }
-    setBook((b) => ({ positions: [next, ...b.positions.filter((x) => x.id !== p.id)], updatedAt: now }))
+    setBook((b) => ({ ...b, positions: [next, ...b.positions.filter((x) => x.id !== p.id)], updatedAt: now }))
     setTimeout(() => void syncNow(), 50)
   }, [syncNow])
 

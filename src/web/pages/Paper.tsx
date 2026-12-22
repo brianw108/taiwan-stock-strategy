@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import { adjustTw, analyze, DEF, toBars } from '../../engine'
 import { Loading } from '../components/bits'
+import { DupNotice } from '../components/DupNotice'
 import { Insight } from '../components/Insight'
 import { dirClass, fmt, loadScan, loadStock, pct, ymd } from '../lib/data'
 import { liveLabel, useLive, type LiveQuote } from '../lib/live'
 import { newId, useBook, useCloudCfg } from '../lib/book'
 import { useStored } from '../lib/store'
-import { exitHint, review, stats, unrealized, type FillKind, type GroupStat, type Position } from '../lib/paper'
+import { addToSim, exitHint, findOpenSim, review, stats, unrealized, type Book, type FillKind, type GroupStat, type Position } from '../lib/paper'
 import { useAsync } from '../lib/store'
 
 const money = (v: number) => `${v > 0 ? '+' : ''}${Math.round(v).toLocaleString('en-US')}`
@@ -40,7 +41,7 @@ export function Paper({ kind = 'real' }: { kind?: 'real' | 'sim' }) {
         <button className={mkt === 'us' ? 'on' : ''} onClick={() => setMkt('us')}>美股 {cnt('us') || ''}</button>
       </div></div>
       <CloudBox sync={sync} syncNow={syncNow} />
-      <RealForm key={tab + mkt} market={mkt} save={save} sim={tab === 'sim'} />
+      <RealForm key={tab + mkt} market={mkt} book={book} save={save} sim={tab === 'sim'} />
       <div className="tiles">
         <div className="tile"><label>未實現損益</label><b className={dirClass(unreal)}>{money(unreal)}</b>{twd(unreal)}<small>持倉中 {open.length} 筆，{anyLive ? <span className="live-tag on">● 盤中即時價</span> : '以最新收盤價試算'}</small></div>
         <div className="tile"><label>已實現損益</label><b className={dirClass(realized)}>{money(realized)}</b>{twd(realized)}<small>已賣出 {closed.length} 筆；{mkt === 'tw' ? '新台幣，已扣手續費、證交稅' : '美元，以零手續費計'}</small></div>
@@ -75,7 +76,7 @@ export function Paper({ kind = 'real' }: { kind?: 'real' | 'sim' }) {
   )
 }
 
-function RealForm({ market, save, sim = false }: { market: 'tw' | 'us'; save: (p: Position) => void; sim?: boolean }) {
+function RealForm({ market, book, save, sim = false }: { market: 'tw' | 'us'; book: Book; save: (p: Position) => void; sim?: boolean }) {
   const [code, setCode] = useState(''), [px, setPx] = useState(''), [lots, setLots] = useState(market === 'tw' ? '1' : '10')
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10))
   const [dir, setDir] = useState<'long' | 'short'>('long')
@@ -87,9 +88,18 @@ function RealForm({ market, save, sim = false }: { market: 'tw' | 'us'; save: (p
   const q = code.trim().toUpperCase()
   const sugg = !q ? [] : [...list.filter((x) => x.code.toUpperCase().startsWith(q)), ...list.filter((x) => !x.code.toUpperCase().startsWith(q) && x.name.toUpperCase().includes(q))].slice(0, 8)
   const picked = list.find((x) => x.code.toUpperCase() === q)
+  /** 模擬：同檔同方向已有持倉就改成加碼，不另開一筆（真實持股照舊可分筆輸入） */
+  const dup = sim ? findOpenSim(book, market, q, dir) : undefined
   const add = async () => {
     const c = code.trim().toUpperCase()
     if (!c || !(Number(px) > 0) || !(Number(lots) > 0)) { setErr('請填代號、成交價和張數'); return }
+    if (dup) {
+      const next = addToSim(dup, { t: date.replace(/-/g, ''), price: Number(px), qty: Math.round(Number(lots) * (market === 'tw' ? 1000 : 1)), reason: '加碼' })
+      if (!next) { setErr('日期早於原本那筆的最後一次成交，請改日期'); return }
+      save(next)
+      setCode(''); setPx(''); setErr('')
+      return
+    }
     let name = c
     try { name = (await loadStock(market, c)).name } catch { setErr(`${market === 'tw' ? '台股' : '美股'}找不到 ${c}，請確認代號或切換市場`); return }
     const qty = Math.round(Number(lots) * (market === 'tw' ? 1000 : 1))
@@ -114,9 +124,10 @@ function RealForm({ market, save, sim = false }: { market: 'tw' | 'us'; save: (p
         <label>{market === 'tw' ? '張數' : '股數'}<input inputMode="decimal" value={lots} onChange={(e) => setLots(e.target.value)} /></label>
         <label>{sim ? '進場日期' : '買進日期'}<input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
       </div>
+      {dup && <DupNotice p={dup} price={Number(px)} qty={Math.round(Number(lots) * (market === 'tw' ? 1000 : 1))} />}
       <div className="entry-act">
         <div className="seg"><button className={dir === 'long' ? 'on' : ''} onClick={() => setDir('long')}>買進</button><button className={dir === 'short' ? 'on' : ''} onClick={() => setDir('short')}>放空</button></div>
-        <button className="btn primary" onClick={add}>加入</button>
+        <button className="btn primary" onClick={add}>{dup ? '加碼到原本那筆' : '加入'}</button>
       </div>
       {err && <p className="down hint">{err}</p>}
     </section>

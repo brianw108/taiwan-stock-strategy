@@ -300,3 +300,7 @@ select:focus, input:focus { border-color: var(--accent); }
   .nav nav a { padding: 4px 6px; }
   .w-rows { grid-template-columns: 1fr; gap: 2px; } .w-rows dd { margin-bottom: 8px; }
 }
+
+/* 模擬已有同檔同方向：提示改成加碼 */
+.dup { display: grid; gap: 2px; padding: 10px 12px; border-radius: 12px; background: var(--panel2); font-size: 13px; }
+.dup span { color: var(--muted); }

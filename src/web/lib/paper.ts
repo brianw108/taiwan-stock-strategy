@@ -93,6 +93,16 @@ export function stats(p: Position): PosStats {
   return { qty, avg, realized, costs, open: qty > 0, openedAt: p.fills[0]?.t ?? '', closedAt: qty > 0 ? null : last?.t ?? null }
 }
 
+/** 同市場、同代號、同方向還在持倉的模擬部位（加入模擬前用來擋重複；真實持股不算） */
+export function findOpenSim(b: Book, market: Position['market'], code: string, dir: Dir): Position | undefined {
+  return b.positions.find((p) => !p.deleted && !p.real && p.market === market && p.code === code && p.dir === dir && stats(p).open)
+}
+/** 加碼到原本那筆（成本自動平均）；日期早於最後一次成交時回傳 null，免得成交順序錯亂 */
+export function addToSim(p: Position, fill: { t: string; price: number; qty: number; reason?: string }): Position | null {
+  if (fill.t < (p.fills[p.fills.length - 1]?.t ?? '')) return null
+  return { ...p, fills: [...p.fills, { ...fill, kind: 'add' }] }
+}
+
 export function unrealized(p: Position, price: number): number {
   const s = stats(p)
   return (p.dir === 'long' ? 1 : -1) * (price - s.avg) * s.qty
