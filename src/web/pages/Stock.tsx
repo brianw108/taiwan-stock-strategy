@@ -51,7 +51,7 @@ export function Stock({ market, code }: { market: Market | 'index'; code: string
           <div className={`px ${dirClass(s.chg)}`}><b>{fmt(s.close)}</b> {s.chg > 0 ? '▲' : s.chg < 0 ? '▼' : ''}{fmt(Math.abs(s.chg))}（{pct(s.chgPct)}）{trialOn && <em className="trial">試算中</em>}</div>
         </div>
         {market !== 'index' && <a className="btn" href={`#/replay/${market}/${code}`}>練習回放</a>}
-        {market !== 'index' && <button className={`star ${starred ? 'on' : ''}`} onClick={() => setWatched(key, !starred)} title="加入自選">{starred ? '★' : '☆'}</button>}
+        {market !== 'index' && <button className={`star ${starred ? 'on' : ''}`} onClick={() => setWatched(key, !starred)} title="加入自選">{starred ? '★ 已加入自選' : '☆ 加入自選'}</button>}
       </div>
 
       <section className="card">

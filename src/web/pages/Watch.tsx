@@ -4,7 +4,7 @@ import { Loading } from '../components/bits'
 import { dirClass, fmt, loadScan, loadStock, pct, ymd, type Market } from '../lib/data'
 import { useWatch } from '../lib/book'
 import { useAsync } from '../lib/store'
-import { assess, ruleHistory, ruleStats, type Assessment, type RuleTrade, type Trigger } from '../lib/watch'
+import { assess, findPlans, ruleHistory, ruleStats, type Assessment, type Plan, type RuleTrade, type Trigger } from '../lib/watch'
 
 const pc = (v: number) => `${v > 0 ? '+' : ''}${(v * 100).toFixed(1)}%`
 const pp = (v: number) => `${v > 0 ? '+' : ''}${v}%`
@@ -36,19 +36,20 @@ export function Watch() {
           <div className="search-pop">
             {hits.map(({ m, r }) => (
               <a key={m + r.code} href="#/watch" onClick={(e) => { e.preventDefault(); add(`${m}:${r.code}`) }}>
-                <b>{r.code}</b> {r.name}<span className="muted">{m === 'tw' ? '台股' : '美股'}{watch.includes(`${m}:${r.code}`) ? '・已加入' : '・加入'}</span>
+                <b>{r.code}</b> {r.name}<small className="muted">{m === 'tw' ? '台股' : '美股'}</small><span className={watch.includes(`${m}:${r.code}`) ? 'muted' : 'w-add'}>{watch.includes(`${m}:${r.code}`) ? '✓ 已加入' : '＋ 加入'}</span>
               </a>
             ))}
-            {free && <a href="#/watch" onClick={(e) => { e.preventDefault(); add(`us:${free}`) }}><b>{free}</b> 美股清單沒有，直接加入<span className="muted">即時抓取</span></a>}
+            {free && <a href="#/watch" onClick={(e) => { e.preventDefault(); add(`us:${free}`) }}><b>{free}</b> <small className="muted">美股（即時抓取）</small><span className="w-add">＋ 加入</span></a>}
           </div>
         )}
       </div>
+      <p className="muted w-notify">🔔 每個交易日自動檢查，出現進場或退場時機就推 LINE：台股 13:15 與收盤後，美股開盤後 1 小時與收盤後。</p>
       {!watch.length
-        ? <section className="card"><p className="muted">還沒有自選標的。在上面搜尋加入，或到個股頁按 ☆。</p></section>
+        ? <section className="card"><p className="muted">還沒有自選標的。在上面搜尋加入，或到個股頁按「☆ 加入自選」。</p></section>
         : watch.map((k) => { const [m, code] = k.split(':'); return <WatchCard key={k} market={m as Market} code={code} onRemove={() => remove(k)} /> })}
       <p className="muted t-note">
         規則：大方向要收在 100 日線同一側，且 60、100 日線同方向走（四線糾結表態只看 100 日線）；當天列入「今日進場標的」就以收盤價進場；
-        收盤越過 10 日線超過 1% 或連兩天越過就一次全出。「明天收在多少」是把明天收盤從 −9.5% 到 +9.5% 逐一試算，開盤用今天收盤、量用近 5 日平均，只是估算。
+        收盤越過 10 日線超過 1% 或連兩天越過就一次全出。「明天收在多少」是把明天收盤從 −9.5% 到 +9.5% 逐一試算，開盤用今天收盤、量用近 5 日平均，只是估算；「等這兩種走法」同樣是試算路徑，不是預測。
         以上都是把規則套在歷史資料上的計算結果，不是投資建議。
       </p>
     </div>
@@ -68,6 +69,16 @@ function WatchCard({ market, code, onRemove }: { market: Market; code: string; o
     return () => clearTimeout(id)
   }, [bars])
 
+  // 明天不會有訊號時，才試算接下來幾天怎麼走會出現進場點（較重，延後算）
+  const [plans, setPlans] = useState<Plan[] | null>(null)
+  useEffect(() => {
+    setPlans(null)
+    if (!s || s.kind !== 'wait' || !s.side || s.triggers.length) return
+    const side = s.side
+    const id = setTimeout(() => setPlans(findPlans(bars, side)), 10)
+    return () => clearTimeout(id)
+  }, [bars, s])
+
   const name = file.data?.name ?? ''
   const head = (
     <div className="w-head">
@@ -79,26 +90,22 @@ function WatchCard({ market, code, onRemove }: { market: Market; code: string; o
   if (!s) return <section className="card w-card">{head}<Loading error={file.error} /></section>
   const open = hist?.length && hist[hist.length - 1].open ? hist[hist.length - 1] : null
   const st = hist ? ruleStats(hist) : null
-  // 規則上已經持有：結論改成守出場線（今天又出現同向訊號＝規則會加碼）
-  const exitSide = open?.side ?? s.side
-  const exitLine = exitSide && s.m10 != null ? s.m10 * (exitSide === 'bull' ? 0.99 : 1.01) : null
-  const again = open && s.kind === 'enter' && s.side === open.side
   return (
-    <section className={`card w-card w-${open ? 'hold' : s.kind}`}>
+    <section className={`card w-card w-${s.kind}`}>
       {head}
-      <p className="w-verdict">{open
-        ? <>🔵 規則上{SIDE[open.side]}持有中（{ymd(open.from.replace(/-/g, ''))} 進場 <span className={dirClass(open.ret)}>{pc(open.ret)}</span>），{again ? '今天又出現同向訊號，規則會加碼' : '守出場線'}</>
-        : <>{VERDICT[s.kind]} {verdict(s)}</>}</p>
+      <p className="w-verdict">{verdict(s)}</p>
+      {s.kind !== 'short_data' && (
+        <div className="w-timing">
+          <b className="w-timing-h">進場時機</b>
+          {timing(s, plans)}
+          {open && s.kind !== 'enter' && <span className="w-line muted">上一次{SIDE[open.side]}進場點是 {ymd(open.from.replace(/-/g, ''))}，到現在 <span className={dirClass(open.ret)}>{pc(open.ret)}</span>；規則不追價，等下一次訊號</span>}
+        </div>
+      )}
       <dl className="w-rows">
-        <dt>現狀</dt><dd>{status(s)}</dd>
-        {s.kind !== 'short_data' && <><dt>進場時機</dt><dd>{timing(s)}</dd></>}
-        {exitLine != null && exitSide && (
-          <><dt>出場線</dt><dd>{open ? '' : '進場後'}收盤{exitSide === 'bull' ? '跌破' : '站上'} <b>{fmt(exitLine)}</b>（目前 10 日線 {fmt(s.m10)} {exitSide === 'bull' ? '−' : '＋'}1%），或連兩天{exitSide === 'bull' ? '收在 10 日線下' : '收在 10 日線上'}，就一次全出</dd></>
+        {s.exitLine != null && s.side && (
+          <><dt>進場後出場</dt><dd>收盤{s.side === 'bull' ? '跌破' : '站上'} <b>{fmt(s.exitLine)}</b>（目前 10 日線 {fmt(s.m10)} {s.side === 'bull' ? '−' : '＋'}1%，每天會變），或連兩天收在 10 日線{s.side === 'bull' ? '下' : '上'}，就一次全出</dd></>
         )}
-        <dt>規則部位</dt>
-        <dd>{!hist ? <span className="muted">計算中…</span> : open
-          ? <>規則上 {ymd(open.from.replace(/-/g, ''))} 已{SIDE[open.side]}進場，持有中 <b className={dirClass(open.ret)}>{pc(open.ret)}</b>（{open.days} 天）</>
-          : <span className="muted">目前空手</span>}</dd>
+        <dt>{s.side ? `為什麼${SIDE[s.side]}` : '現狀'}</dt><dd>{status(s)}</dd>
         <dt>這檔歷史</dt>
         <dd>{!hist ? <span className="muted">計算中…</span> : !st ? <span className="muted">資料期間內沒有完整進出場紀錄</span>
           : <>套用建議規則 {st.n} 次，賺錢 {Math.round(st.win * st.n)} 次（{Math.round(st.win * 100)}%），中位數 <b className={dirClass(st.median)}>{pc(st.median)}</b>、平均 <span className={dirClass(st.avg)}>{pc(st.avg)}</span>、最差 <span className="down">{pc(st.worst)}</span> <small className="muted">未扣交易成本</small></>}</dd>
@@ -107,11 +114,12 @@ function WatchCard({ market, code, onRemove }: { market: Market; code: string; o
   )
 }
 
-function verdict(s: Assessment): string {
-  if (s.kind === 'short_data') return '資料不足，算不出 100 日線大方向，先不做'
-  if (s.kind === 'enter') return `今天符合${SIDE[s.side!]}進場${s.today!.tier === 'homerun' ? '（全壘打）' : ''}`
-  if (s.kind === 'wait') return `大方向偏${s.side === 'bull' ? '多' : '空'}，等進場訊號再${SIDE[s.side!]}`
-  return '大方向不明，先不做'
+function verdict(s: Assessment) {
+  const v = VERDICT[s.kind]
+  if (s.kind === 'short_data') return `${v} 資料不足，算不出 100 日線大方向，先不做`
+  if (s.kind === 'enter') return <>{v} 規則方向：{SIDE[s.side!]}｜今天就是進場點{s.today!.tier === 'homerun' ? '（全壘打）' : ''}</>
+  if (s.kind === 'wait') return <>{v} 規則方向：{SIDE[s.side!]}｜還沒到進場點，先等</>
+  return `${v} 規則方向：還不明，做多做空都先不進場`
 }
 
 function slope(s: Assessment, p: 'up60' | 'up100') {
@@ -153,16 +161,33 @@ function need(s: Assessment, side: Side) {
   return `${SIDE[side]}還差：${miss.join('、')}`
 }
 
-function timing(s: Assessment) {
+function plan(p: Plan, side: Side) {
+  const back = side === 'bull' ? '回檔' : '反彈'
+  const cross = side === 'bull' ? '站上' : '跌破'
+  return p.backPct === 0
+    ? <>在 {fmt(p.base)} 附近橫盤約 {p.days} 天，之後收盤{cross} <b>{fmt(p.trigger)}</b> → {SIDE[side]}進場</>
+    : <>先{back}到約 <b>{fmt(p.base)}</b>（{side === 'bull' ? '−' : '+'}{p.backPct}%{p.days > 1 ? `，約 ${p.days} 天` : ''}），隔天收盤{cross} <b>{fmt(p.trigger)}</b> → {SIDE[side]}進場</>
+}
+
+function timing(s: Assessment, plans: Plan[] | null) {
   if (s.kind === 'enter') {
     const t = s.today!
-    return <>今天收盤 <b>{fmt(s.close)}</b> 進場{t.tier === 'homerun' ? '（全壘打：大方向同向且排成 PPP）' : '（大方向同向，尚未排成 PPP）'}<small className="muted">：{t.ids.length} 個訊號，{SIDE[t.side]}分數 {t.score}</small></>
+    return <span className="w-line">今天收盤 <b>{fmt(s.close)}</b> 就是{SIDE[t.side]}進場點{t.tier === 'homerun' ? '（全壘打：大方向同向且均線排列完成）' : '（大方向同向，均線還沒排列完成）'}<small className="muted">：{t.ids.length} 個訊號，{SIDE[t.side]}分數 {t.score}</small></span>
   }
-  const cancel = s.cancel != null && s.side
-    ? <><br />收盤{s.side === 'bull' ? '跌破' : '站上'} {fmt(s.cancel)}（明天的 100 日線）大方向就不成立</> : null
+  const cancel = s.kind === 'wait' && s.cancel != null
+    ? <span className="w-line muted">收盤{s.side === 'bull' ? '跌破' : '站上'} {fmt(s.cancel)}（明天的 100 日線）就取消，不再考慮{SIDE[s.side!]}</span> : null
   if (s.kind === 'wait') {
     const t = s.triggers[0]
-    return <>{t ? trig(t) : '明天收在 −9.5%～+9.5% 都還不會出現進場訊號，繼續等'}{cancel}</>
+    if (t) return <><span className="w-line">{trig(t)}</span>{cancel}</>
+    return (
+      <>
+        <span className="w-line">明天不會有進場點（收在 −9.5%～+9.5% 都試過）。{plans?.length ? `接下來等這${plans.length > 1 ? '兩' : ''}種走法：` : ''}</span>
+        {plans == null ? <span className="w-line muted">試算中…</span>
+          : plans.length ? plans.map((p, i) => <span key={i} className="w-line">{'①②'[i]} {plan(p, s.side!)}</span>)
+          : <span className="w-line">短期內試不出進場點，繼續等，出現時會通知你</span>}
+        {cancel}
+      </>
+    )
   }
   return (
     <>

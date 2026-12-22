@@ -8,7 +8,7 @@
  *   排程（Cron Triggers）：台北 08:50／12:00／13:15 推 LINE，見 intraday.ts
  * 環境：KV 命名空間綁定 BOOK；Secret BOOK_KEY（密語）；變數 ALLOW_ORIGIN（例如 https://brianw108.github.io）
  */
-import { misPrice, usQuotes, yahooTw } from './intraday'
+import { misPrice, usQuotes, yahooTw, yahooUsDaily } from './intraday'
 import { CRON_SLOT, CRON_EVERY5, CRON_US, CRON_US_CLOSE, SLOTS, notifyTexts, pushLine, runSlot, slotAt, usSlotAt, type IntradayEnv, type Slot } from './intraday'
 
 export interface Env extends IntradayEnv { BOOK: KVNamespace; BOOK_KEY: string; ALLOW_ORIGIN?: string; GH_TOKEN?: string }
@@ -118,21 +118,9 @@ export default {
         // 美股清單以外的代號：當場向 Yahoo 抓 2 年日線，格式同網站的 data/us/<代號>.json
         const code = (url.searchParams.get('code') ?? '').trim().toUpperCase()
         if (!/^[A-Z][A-Z0-9.\-]{0,9}$/.test(code)) return json({ error: '代號格式不對' }, 400, h)
-        const r = await fetch(`https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(code)}?range=2y&interval=1d`, { headers: { 'User-Agent': 'Mozilla/5.0' } })
-        const j = (await r.json().catch(() => null)) as any
-        const x = j?.chart?.result?.[0]
-        if (!x?.timestamp) return json({ error: `找不到 ${code}` }, 404, h)
-        const q = x.indicators.quote[0]
-        const fmt = new Intl.DateTimeFormat('en-CA', { timeZone: x.meta.exchangeTimezoneName ?? 'America/New_York' })
-        const rd = (v: number) => Math.round(v * 100) / 100
-        const bars: [string, number, number, number, number, number][] = []
-        x.timestamp.forEach((ts: number, i: number) => {
-          const o = q.open[i], hi = q.high[i], l = q.low[i], c = q.close[i]
-          if (o == null || hi == null || l == null || c == null) return
-          bars.push([fmt.format(new Date(ts * 1000)).replace(/-/g, ''), rd(o), rd(hi), rd(l), rd(c), q.volume[i] ?? 0])
-        })
-        const name = x.meta.longName ?? x.meta.shortName ?? code
-        return json({ code, name, mkt: x.meta.fullExchangeName ?? 'US', bars }, 200, { ...h, 'Cache-Control': 'max-age=1800' })
+        const d = await yahooUsDaily(code)
+        if (!d) return json({ error: `找不到 ${code}` }, 404, h)
+        return json(d, 200, { ...h, 'Cache-Control': 'max-age=1800' })
       }
       if (url.pathname === '/run') {
         if (!authorized(req, env)) return json({ error: '密語錯誤' }, 401, h)

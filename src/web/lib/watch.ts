@@ -98,6 +98,44 @@ export function findTriggers(bars: Bar[], step = 0.5, span = 9.5): Trigger[] {
   return out
 }
 
+/** 明天不會出現訊號時，接下來幾天「先怎麼走、再收在哪裡」才會出現進場訊號（一種試算路徑，不是預測） */
+export interface Plan {
+  /** 先走幾個交易日 */
+  days: number
+  /** 這幾天往反方向走多少（%，0＝橫盤）；做多為回檔、做空為反彈 */
+  backPct: number
+  /** 走完時的收盤 */
+  base: number
+  /** 再隔一天，收盤要到這個價位 */
+  trigger: number
+  names: string[]
+}
+
+/** 最多給兩條路徑：最快的回檔（反彈）再轉強、以及橫盤 3 天後表態 */
+export function findPlans(bars: Bar[], side: Side): Plan[] {
+  const sg = side === 'bull' ? 1 : -1
+  const c0 = bars[bars.length - 1].c
+  const attempt = (days: number, backPct: number): Plan | null => {
+    let b = bars
+    for (let i = 1; i <= days; i++) b = [...b, nextBar(b, +(c0 * (1 - (sg * backPct * i) / days / 100)).toFixed(4))]
+    const base = b[b.length - 1].c
+    for (let up = 1; up <= 6; up++) {
+      const price = +(base * (1 + (sg * up) / 100)).toFixed(4)
+      const hit = entryCandidates(analyze([...b, nextBar(b, price)])).find((x) => x.side === side)
+      if (hit) return { days, backPct, base, trigger: price, names: hit.ids.map((id) => DEF[id]?.name ?? id) }
+    }
+    return null
+  }
+  const out: Plan[] = []
+  search: for (const days of [1, 3]) for (const back of [2, 4, 6, 8]) {
+    const p = attempt(days, back)
+    if (p) { out.push(p); break search }
+  }
+  const flat = attempt(3, 0)
+  if (flat) out.push(flat)
+  return out
+}
+
 export function assess(bars: Bar[], a: Analysis = analyze(bars)): Assessment {
   const L = bars.length - 1
   const last = (p: 10 | 60 | 100) => (L >= 0 ? a.ma[p][L] ?? null : null)

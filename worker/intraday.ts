@@ -172,9 +172,28 @@ export async function isTwHoliday(date: string): Promise<boolean> {
 
 async function loadRaw(env: IntradayEnv, market: 'tw' | 'us', code: string): Promise<{ name: string; raw: RawBar[] } | null> {
   const r = await fetch(`${site(env)}data/${market}/${encodeURIComponent(code)}.json`, { cf: { cacheTtl: 600 } } as RequestInit)
-  if (!r.ok) return null
+  // 美股清單以外的代號（例如 RBLX）網站沒有每日檔，改向 Yahoo 當場抓，跟網站自選頁看到的一樣
+  if (!r.ok) return market === 'us' ? yahooUsDaily(code).then((x) => x && { name: x.name, raw: x.bars }).catch(() => null) : null
   const j = (await r.json()) as { name: string; bars: RawBar[] }
   return { name: j.name, raw: j.bars }
+}
+
+/** 向 Yahoo 抓美股 2 年日線，格式同網站的 data/us/<代號>.json */
+export async function yahooUsDaily(code: string): Promise<{ code: string; name: string; mkt: string; bars: RawBar[] } | null> {
+  const r = await fetch(`https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(code)}?range=2y&interval=1d`, { headers: { 'User-Agent': 'Mozilla/5.0' } })
+  const j = (await r.json().catch(() => null)) as any
+  const x = j?.chart?.result?.[0]
+  if (!x?.timestamp) return null
+  const q = x.indicators.quote[0]
+  const fmt = new Intl.DateTimeFormat('en-CA', { timeZone: x.meta.exchangeTimezoneName ?? 'America/New_York' })
+  const rd = (v: number) => Math.round(v * 100) / 100
+  const bars: RawBar[] = []
+  x.timestamp.forEach((ts: number, i: number) => {
+    const o = q.open[i], hi = q.high[i], l = q.low[i], c = q.close[i]
+    if (o == null || hi == null || l == null || c == null) return
+    bars.push([fmt.format(new Date(ts * 1000)).replace(/-/g, ''), rd(o), rd(hi), rd(l), rd(c), q.volume[i] ?? 0])
+  })
+  return { code, name: x.meta.longName ?? x.meta.shortName ?? code, mkt: x.meta.fullExchangeName ?? 'US', bars }
 }
 
 /** 把盤中報價接成今天這根 K（同一天就覆蓋），台股做還原價後分析 */
@@ -226,7 +245,7 @@ export function watchCodes(book: Book | null | undefined, mkt: 'tw' | 'us'): str
 }
 
 /** 自選一檔分析後的結果（不碰網路，方便測試） */
-export interface WatchRow { code: string; name: string; c: number; prev?: number; m10: number | null; cands: Candidate[] }
+export interface WatchRow { code: string; name: string; c: number; prev?: number; m10: number | null; cands: Candidate[]; exit?: { side: 'bull' | 'bear'; from: string; price: number; text: string } }
 
 /**
  * 自選命中進場訊號的列：有候選才列，每個方向一列；
@@ -243,7 +262,7 @@ export function watchSignalLines(rows: WatchRow[], book: Book | null | undefined
       const names = c.ids.map((id) => DEF[id]?.name ?? id).join('、')
       const exit = r.m10 != null ? (c.side === 'bull' ? r.m10 * (1 - BUFFER_PCT) : r.m10 * (1 + BUFFER_PCT)) : null
       out.push([
-        `・${r.code} ${r.name}［${c.side === 'bull' ? '多' : '空'}］${priceWord} ${fc(r.c)}${r.prev ? `（${dayChange(r.c, r.prev)}）` : ''}${c.tier === 'homerun' ? '⚾ 全壘打' : ''}${hold}`,
+        `・${r.code} ${r.name}［${c.side === 'bull' ? '做多' : '做空'}］${priceWord} ${fc(r.c)}${r.prev ? `（${dayChange(r.c, r.prev)}）` : ''}${c.tier === 'homerun' ? '⚾ 全壘打' : ''}${hold}`,
         `   ${names}${r.m10 != null ? `｜10 日線 ${fc(r.m10)}｜出場線 ${fc(exit!)}` : ''}`,
       ].join('\n'))
     }
@@ -251,20 +270,64 @@ export function watchSignalLines(rows: WatchRow[], book: Book | null | undefined
   return out
 }
 
-/** 抓自選的報價與日線並算出命中列 */
-async function scanWatch(mkt: 'tw' | 'us', codes: string[], date: string, qs: Map<string, Quote>, get: (m: 'tw' | 'us', c: string) => Promise<{ name: string; raw: RawBar[] } | null>): Promise<WatchRow[]> {
+/** 已通知過進場、還沒退場的自選（KV 鍵 watchsig），用來判斷何時該通知退場 */
+export type WatchState = Record<string, { side: 'bull' | 'bear'; date: string; price: number }>
+const WATCH_STATE = 'watchsig'
+
+/** 自選退場：規則同持股（越過 10 日線 1% 或連兩天越過）；進場當天的越線不算第一天，與網站的規則回放一致 */
+export function watchExit(a: Analysis, closes: number[], st: WatchState[string], prevDate: string | undefined): string | null {
+  const dir = st.side === 'bull' ? 'long' : 'short'
+  const ex = exitCheck(a, closes, dir)
+  if (!ex.out || ex.line == null) return null
+  const deep = dir === 'long' ? a.state.close < ex.line : a.state.close > ex.line
+  return deep || prevDate !== st.date ? ex.text : null
+}
+
+/** 自選退場的列 */
+export function watchExitLines(rows: WatchRow[], priceWord = '收盤'): string[] {
+  return rows.flatMap((r) => {
+    const e = r.exit
+    if (!e) return []
+    const ret = e.side === 'bull' ? pct(r.c, e.price) : pct(2 * e.price - r.c, e.price)
+    return [[
+      `・${r.code} ${r.name}［${e.side === 'bull' ? '做多' : '做空'}］${priceWord} ${fc(r.c)}${r.prev ? `（${dayChange(r.c, r.prev)}）` : ''}`,
+      `   ${e.text}`,
+      `   ${e.from.slice(4, 6)}/${e.from.slice(6)} 通知進場 ${fc(e.price)} → 現在 ${ret}`,
+    ].join('\n')]
+  })
+}
+
+/** 收盤後更新狀態：退場的移除、沒持有又出現訊號的記下來、已不在自選的清掉 */
+export function nextWatchState(st: WatchState, rows: WatchRow[], mkt: 'tw' | 'us', all: string[], date: string): WatchState {
+  const out: WatchState = {}
+  for (const [k, v] of Object.entries(st)) if (!k.startsWith(`${mkt}:`) || all.includes(k.slice(mkt.length + 1))) out[k] = v
+  for (const r of rows) {
+    const k = `${mkt}:${r.code}`
+    if (r.exit) delete out[k]
+    else if (!out[k] && r.cands.length) out[k] = { side: r.cands[0].side, date, price: r.c }
+  }
+  return out
+}
+
+/** 抓自選的報價與日線並算出命中列（進場或退場）；讀不到資料的代號放進 failed，不默默略過 */
+async function scanWatch(mkt: 'tw' | 'us', codes: string[], date: string, qs: Map<string, Quote>, get: (m: 'tw' | 'us', c: string) => Promise<{ name: string; raw: RawBar[] } | null>, st: WatchState): Promise<{ rows: WatchRow[]; failed: string[] }> {
   const rows: WatchRow[] = []
+  const failed: string[] = []
   for (const code of codes) {
     const q = qs.get(code)
-    if (!q || q.d !== date) continue
+    if (!q) { failed.push(code); continue }
+    if (q.d !== date) continue
     const d = await get(mkt, code)
-    if (!d) continue
-    const { a } = analyzeWithLive(mkt, d.raw, q)
+    if (!d) { failed.push(code); continue }
+    const { a, closes } = analyzeWithLive(mkt, d.raw, q)
     const cands = entryCandidates(a)
-    if (!cands.length) continue
-    rows.push({ code, name: d.name, c: q.c, prev: q.prev, m10: a.ma[10][a.ma[10].length - 1] ?? null, cands })
+    const held = st[`${mkt}:${code}`]
+    const text = held && held.date !== date ? watchExit(a, closes, held, d.raw.filter((b) => b[0] < date).pop()?.[0]) : null
+    const exit = held && text ? { side: held.side, from: held.date, price: held.price, text } : undefined
+    if (!cands.length && !exit) continue
+    rows.push({ code, name: d.name, c: q.c, prev: q.prev, m10: a.ma[10][a.ma[10].length - 1] ?? null, cands, exit })
   }
-  return rows
+  return { rows, failed }
 }
 
 /** 每檔之間插一個空行，LINE 上比較好讀（標題與第一檔之間、最後一檔之後不加） */
@@ -272,12 +335,13 @@ export const spaced = (rows: string[]): string[] => rows.flatMap((r, i) => (i ? 
 
 /** 自選截斷時的附註 */
 const skippedNote = (k: number) => (k > 0 ? [`（另有 ${k} 檔自選未檢查：單次請求額度不足）`] : [])
+const failedNote = (codes: string[]) => (codes.length ? [`（讀不到資料、這次沒檢查：${codes.join('、')}）`] : [])
 
 /**
- * 收盤後自選進場訊號（tw_auto／us_auto，接在結算之後）：都沒命中就回傳 null。
+ * 收盤後自選進場／退場通知（tw_auto／us_auto，接在結算之後）：都沒命中就回傳 null。
  * 額度：先扣掉結算已用的請求（模擬部位＋持股各要報價與日線），剩下的才給自選。
  */
-export async function watchClose(env: IntradayEnv, slot: Slot, date: string, after?: Book | null): Promise<string | null> {
+export async function watchClose(env: IntradayEnv, slot: Slot, date: string, after?: Book | null): Promise<{ text: string | null; state: WatchState } | null> {
   const mkt = slotMarket(slot)
   // 用自動交易之後的帳本判斷「已持有」（dry-run 時帳本沒寫回，不能重讀 KV）
   const book = after ?? (await env.BOOK.get<Book>('book', 'json'))
@@ -287,17 +351,24 @@ export async function watchClose(env: IntradayEnv, slot: Slot, date: string, aft
   const sims = ps.filter((p) => !p.real && stats(p).open).length
   const held = new Set(ps.filter((p) => stats(p).open || p.fills.some((x) => x.t === date)).map((p) => p.code)).size
   // 台股報價一批一次、日線一檔一次；美股報價與日線各一檔一次。另留假日查詢、LINE 與證交所失敗改 Yahoo 的餘裕
-  const per = mkt === 'us' ? 2 : 1
+  // 美股清單以外的代號要多問一次 Yahoo，所以美股自選每檔以 3 次計
+  const per = mkt === 'us' ? 3 : 1
   const used = mkt === 'us' ? 2 * (sims + held) : 2 + sims + held
   const room = Math.max(0, Math.floor((40 - used - 6) / per))
   const codes = all.slice(0, room)
   const quotes = !codes.length ? new Map<string, Quote>() : mkt === 'tw' ? await twQuotes(codes) : await usQuotes(codes)
-  const rows = await scanWatch(mkt, codes, date, quotes, (m, c) => loadRaw(env, m, c))
+  const before = (await env.BOOK.get<WatchState>(WATCH_STATE, 'json')) ?? {}
+  const { rows, failed } = await scanWatch(mkt, codes, date, quotes, (m, c) => loadRaw(env, m, c), before)
+  const state = nextWatchState(before, rows, mkt, all, date)
+  const outs = watchExitLines(rows)
   const hits = watchSignalLines(rows, book, mkt, '收盤')
   const skipped = all.length - codes.length
-  if (!hits.length && !skipped) return null
-  return [`⭐ 好球帶｜${mkt === 'tw' ? '台股' : '美股'}自選進場訊號（${date.slice(4, 6)}/${date.slice(6)}）`, '', ...(hits.length ? spaced(hits) : ['（已檢查的自選今天沒有進場訊號）']), ...skippedNote(skipped),
-    '', '規則上以收盤價進場；規則提示，非投資建議'].join('\n')
+  if (!hits.length && !outs.length && !skipped && !failed.length) return { text: null, state }
+  const text = [`⭐ 好球帶｜${mkt === 'tw' ? '台股' : '美股'}自選通知（${date.slice(4, 6)}/${date.slice(6)}）`,
+    ...(hits.length ? ['', '🟢【可以進場】', ...spaced(hits)] : []), ...(outs.length ? ['', '🔴【該退場】', ...spaced(outs)] : []),
+    ...(hits.length || outs.length ? [] : ['', '（已檢查的自選今天沒有進場或退場訊號）']), ...skippedNote(skipped), ...failedNote(failed),
+    '', '規則上以收盤價進出場；規則提示，非投資建議'].join('\n')
+  return { text, state }
 }
 
 const fc = (x: number) => (x >= 100 ? x.toLocaleString('en-US', { maximumFractionDigits: 1 }) : x.toFixed(2).replace(/\.?0+$/, ''))
@@ -350,7 +421,7 @@ export async function buildMessages(env: IntradayEnv, slot: Slot, date: string):
   // 盤中新全壘打：只在盤中時段檢查前一晚算好的「差一步全壘打」名單
   type Near = { code: string; name: string; side: 'bull' | 'bear'; score: number; c: number }
   let nearList: Near[] = []
-  const watchAll = slot === 'close' ? watchCodes(book, mkt) : []
+  const watchAll = ADD_HINT.includes(slot) ? watchCodes(book, mkt) : []
   let watchList: string[] = []
   let watchSkipped = 0
   if (!pre) {
@@ -361,14 +432,16 @@ export async function buildMessages(env: IntradayEnv, slot: Slot, date: string):
     const base = new Set([...mine.map((p) => p.code), ...picks.map((x) => x.code)]).size
     const per = mkt === 'us' ? 2 : 1
     let room = Math.max(0, Math.floor((40 - base * per - 6) / per))
-    // 自選（只在收盤前時段）優先於候選名單
-    if (slot === 'close') {
+    // 自選（台股收盤前、美股開盤後 1 小時）優先於候選名單
+    if (ADD_HINT.includes(slot)) {
       const have = new Set([...mine.map((p) => p.code), ...picks.map((x) => x.code)])
       const extra = watchAll.filter((c) => !have.has(c))
-      const take = Math.min(extra.length, room)
+      // 美股自選每檔以 3 次請求計（清單外的代號要多問一次 Yahoo），其他以 per 計
+      const cost = mkt === 'us' ? 1.5 : 1
+      const take = Math.min(extra.length, Math.floor(room / cost))
       watchList = [...watchAll.filter((c) => have.has(c)), ...extra.slice(0, take)]
       watchSkipped = extra.length - take
-      room -= take
+      room = Math.max(0, Math.floor(room - take * cost))
     }
     nearList = all.filter((x) => !picked.has(x.code) && !watchList.includes(x.code)).slice(0, Math.min(15, room))
   }
@@ -455,9 +528,14 @@ export async function buildMessages(env: IntradayEnv, slot: Slot, date: string):
   if (fresh.length) lines.push('', '⚡【盤中新全壘打】（昨天還不是，以目前價格算出；收盤前可能變化）', ...spaced(fresh))
 
   // ⭐ 自選：以目前價格會出現進场訊號
-  const wrows = watchList.length ? await scanWatch(mkt, watchList, date, quotes, get) : []
+  const wst = watchList.length ? (await env.BOOK.get<WatchState>(WATCH_STATE, 'json')) ?? {} : {}
+  const { rows: wrows, failed } = watchList.length ? await scanWatch(mkt, watchList, date, quotes, get, wst) : { rows: [], failed: [] }
   const star = watchSignalLines(wrows, book, mkt, '目前')
-  if (star.length) lines.push('', '⭐【自選：以目前價格會出現進場訊號】（收盤前可能變化）', ...spaced(star), ...skippedNote(watchSkipped))
+  const leave = watchExitLines(wrows, '目前')
+  if (star.length) lines.push('', '⭐🟢【自選：現在符合進場】（以目前價格算，收盤前可能變化）', ...spaced(star))
+  if (leave.length) lines.push('', '⭐🔴【自選：現在符合退場】（以目前價格算，收盤前可能變化）', ...spaced(leave))
+  const notes = [...skippedNote(watchSkipped), ...failedNote(failed)]
+  if (notes.length) lines.push('', ...notes)
 
   const out: string[] = []
   if (real.length) {
@@ -465,7 +543,7 @@ export async function buildMessages(env: IntradayEnv, slot: Slot, date: string):
     const sum = `${v >= 0 ? '+' : ''}${Math.round(v).toLocaleString('en-US')} ${mkt === 'us' ? '美元' : '元'}`
     out.push([`💼 我的${mkt === 'us' ? '美股' : '台股'}真實持股｜${head}`, '', ...spaced(real), '', `未實現合計：${sum}`, '', '規則提示，非投資建議'].join('\n'))
   }
-  if (hold.length || tgt.length || fresh.length || star.length) {
+  if (hold.length || tgt.length || fresh.length || star.length || leave.length) {
     lines.push('', `${site(env)}`, '規則提示，非投資建議')
     out.push(lines.join('\n'))
   }
@@ -660,10 +738,13 @@ export async function runSlot(env: IntradayEnv, slot: Slot, opts: { now?: Date; 
   if (AUTO.includes(slot)) {
     const messages = await settle(env, slot, date, !!opts.dry)
     const w = await watchClose(env, slot, date, messages.book).catch(() => null)
-    if (w) messages.push(w)
-    if (!messages.length) return { status: '沒有持股、今天沒有平倉、自選也沒有進場訊號（或今天沒開盤），不推', messages }
+    if (w?.text) messages.push(w.text)
+    // 自選的進退場狀態在推播成功後才寫回；試跑不寫
+    const saveWatch = async () => { if (w && !opts.dry) await env.BOOK.put(WATCH_STATE, JSON.stringify(w.state)) }
+    if (!messages.length) { await saveWatch(); return { status: '沒有持股、今天沒有平倉、自選也沒有進退場訊號（或今天沒開盤），不推', messages } }
     if (opts.dry) return { status: 'dry-run（帳本未修改）', messages }
     const r = await pushLine(env, messages)
+    await saveWatch()
     await env.BOOK.put(key, '1', { expirationTtl: 3 * 86400 })
     return { status: r === 'sent' ? '已執行並推播' : '已執行（尚未設定 LINE）', messages }
   }

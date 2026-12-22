@@ -25,9 +25,9 @@ describe('自選進場訊號推播', () => {
   it('沒有候選訊號就不列；有才列，全壘打加 ⚾，含 10 日線與出場線', () => {
     const lines = watchSignalLines([row('2330', [bull]), row('2454', [])], book(), 'tw')
     expect(lines).toHaveLength(1)
-    expect(lines[0]).toContain('・2330 名2330［多］收盤 1,085（+22.3／+2.1%）⚾ 全壘打')
+    expect(lines[0]).toContain('・2330 名2330［做多］收盤 1,085（+22.3／+2.1%）⚾ 全壘打')
     expect(lines[0]).toContain('10 日線 1,000｜出場線 990')
-    expect(watchSignalLines([row('2330', [bear])], book(), 'tw')[0]).toMatch(/［空］.*出場線 1,010/s)
+    expect(watchSignalLines([row('2330', [bear])], book(), 'tw')[0]).toMatch(/［做空］.*出場線 1,010/s)
     expect(watchSignalLines([row('2330', [bear])], book(), 'tw')[0]).not.toContain('⚾')
   })
 
