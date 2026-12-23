@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyChanges, noHoldingLine, realizedToday, todayPnl } from '../worker/intraday'
+import { applyChanges, noHoldingLine, realizedToday, settleTag, todayPnl } from '../worker/intraday'
 import { stats, type Position } from '../src/web/lib/paper'
 
 const pos = (dir: 'long' | 'short', fills: Position['fills'], market: 'tw' | 'us' = 'us'): Position =>
@@ -18,6 +18,11 @@ describe('收盤結算', () => {
   it('今日損益：今天才進場只算（收盤 − 進場價）；做空反向', () => {
     const p = pos('short', [{ t: '20261218', kind: 'open', price: 50, qty: 100, reason: '' }])
     expect(todayPnl(p, '20261218', 48, 51)).toBe(200)
+  })
+
+  it('每檔都標方向：做多、做空', () => {
+    expect(settleTag(pos('long', []))).toBe('AAA A［做多］')
+    expect(settleTag(pos('short', []))).toBe('AAA A［做空］')
   })
 
   it('今日已實現：只算今天的出場，等於全部已實現減掉今天以前的', () => {

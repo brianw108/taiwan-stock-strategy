@@ -628,6 +628,9 @@ export function todayPnl(p: Position, date: string, close: number, prev: number 
 
 const money = (v: number, _mkt?: 'tw' | 'us') => `${v >= 0 ? '+' : '-'}${Math.abs(Math.round(v)).toLocaleString('en-US')}`
 
+/** 收盤結算每檔開頭：代號、名稱、方向（做多／做空都標） */
+export const settleTag = (p: Position): string => `${p.code} ${p.name}［${p.dir === 'long' ? '做多' : '做空'}］`
+
 /**
  * 收盤結算（tw_auto 13:40、us_auto 美東 16:10）：先跑模擬自動出場／加碼，再一定發一則結算，
  * 列真實持股與模擬部位的收盤價、今日損益、未實現、今日已實現、累計已實現；自動交易結果併在該部位底下。
@@ -654,14 +657,14 @@ export async function settle(env: IntradayEnv, slot: Slot, date: string, dry: bo
     for (const p of show.filter((x) => !!x.real === real)) {
       const s = stats(p)
       const q = quotes.get(p.code)
-      const tag = `${p.code} ${p.name}${p.dir === 'short' ? '（空）' : ''}`
+      const tag = settleTag(p)
       const rt = realizedToday(p, date)
       rToday += rt
       if (!s.open) {
-        rows.push(`・${tag} 今天已${p.dir === 'long' ? '出場' : '回補'}，已實現 ${money(rt, mkt)} ${unit}${notes.get(p.id) ? `\n   ${notes.get(p.id)}` : ''}`)
+        rows.push(`・${tag}今天已${p.dir === 'long' ? '出場' : '回補'}，已實現 ${money(rt, mkt)} ${unit}${notes.get(p.id) ? `\n   ${notes.get(p.id)}` : ''}`)
         continue
       }
-      if (!q || q.d !== date) { rows.push(`・${tag} 抓不到今天收盤價`); continue }
+      if (!q || q.d !== date) { rows.push(`・${tag}抓不到今天收盤價`); continue }
       const d = await loadRaw(env, mkt, p.code)
       const td = todayPnl(p, date, q.c, q.prev)
       const u = (p.dir === 'long' ? 1 : -1) * (q.c - s.avg) * s.qty
@@ -679,7 +682,7 @@ export async function settle(env: IntradayEnv, slot: Slot, date: string, dry: bo
           : `🟢【續抱】守 10 日線出場線 ${ex.line != null ? f(ex.line) : '—'}`
       }
       rows.push([
-        `・${tag} 收盤 ${f(q.c)}（今日${dayPct || ' —'}）`,
+        `・${tag}收盤 ${f(q.c)}（今日${dayPct || ' —'}）`,
         `   ${s.qty.toLocaleString('en-US')} 股，成本 ${f(s.avg)}`,
         `   今日 ${money(td, mkt)}｜未實現 ${money(u, mkt)}（${uPct}）`,
         ...(verdict ? [`   ${verdict}`] : []),
