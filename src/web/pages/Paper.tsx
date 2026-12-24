@@ -26,7 +26,10 @@ export function Paper({ kind = 'real' }: { kind?: 'real' | 'sim' }) {
   const scan = useAsync(() => loadScan(mkt), [mkt])
   const lq = useLive(mkt, open.map((p) => p.code))
   const anyLive = [...lq.values()].some((q) => q.open)
-  const priceOf = (code: string) => lq.get(code)?.c ?? scan.data?.rows.find((r) => r.code === code)?.c
+  /** 清單外的代號（例如 CRWV）不在 scan 裡：改用該檔日線的最後收盤價，否則收盤後合計會漏算 */
+  const missing = scan.data || scan.error ? [...new Set(open.map((p) => p.code))].filter((c) => !scan.data?.rows.some((r) => r.code === c)).join(',') : ''
+  const extra = useAsync(async () => new Map(await Promise.all((missing ? missing.split(',') : []).map(async (c) => [c, await loadStock(mkt, c).then((d) => d.bars[d.bars.length - 1]?.[4]).catch(() => undefined)] as const))), [mkt, missing])
+  const priceOf = (code: string) => lq.get(code)?.c ?? scan.data?.rows.find((r) => r.code === code)?.c ?? extra.data?.get(code)
   const unreal = open.reduce((s, p) => { const c = priceOf(p.code); return c == null ? s : s + unrealized(p, c) }, 0)
   /** 美股損益換算台幣：用 open.er-api.com 的最新匯率（每天更新） */
   const fx = useAsync(() => (mkt === 'us' ? fetch('https://open.er-api.com/v6/latest/USD').then((r) => r.json()).then((d) => d.rates.TWD as number) : Promise.resolve(null)), [mkt])
